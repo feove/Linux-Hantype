@@ -38,24 +38,29 @@ class Data:
         return has_chinese
 
     @staticmethod
-    def splitor(s) -> array:
+    def splitor(s) -> list[str]:
 
         items = s.rstrip("\r\n").split("\t")
 
-        if String.contains_number(items[-1]):
-            items.pop(-1)
+        if len(items) < 2:
+            return []
 
-        #remove Spaces
-        items[-1].replace(" ", "")
-
-        return items
+        return [
+            items[0],
+            items[1].replace(" ", "")
+        ]
 
     def add_item(self,key,value):
-
         if key in self.dc:
-            #self.dc.get(key).append(value)
+
+            self.dc[key].append(value)
         else:
-            self.dc.setdefault(key,value)
+            self.dc.setdefault(key,[value])
+
+    def write_in_json(self,json_file):
+
+        with open(json_file, "w", encoding="utf-8") as f:
+            json.dump(self.dc, f, indent=2, ensure_ascii=False)
 
     def fill_dictionnary(self, source_file, json_file):
 
@@ -85,10 +90,7 @@ class Data:
 
                     self.add_item(key,value)
 
-
-                with open(json_file, "w", encoding="utf-8") as f:
-
-                    json.dump(self.dc, f, ensure_ascii=False, indent=2)
+                self.write_in_json(json_file)
 
             pp.pprint(self.dc)
             #print(len(self.dc.keys()))
