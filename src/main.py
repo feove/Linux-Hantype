@@ -1,20 +1,29 @@
 #!/usr/bin/python
 
 from data_manager import Data
+from pinyin_engine import PinyinEngine
 import sys
 
-pinyin_source_path="data/luna_pinyin.txt"
-pinyins_dictionnary_path="data/pinyins.json"
+source_path="data/luna_pinyin.txt"
+dictionnary_path="data/pinyins.json"
 
 
 def main():
 
     data = Data()
-    data.fill_dictionnary(pinyin_source_path,pinyins_dictionnary_path)
+    data.fill_dictionnary(source_path,dictionnary_path)
 
-    #Data.pinyins_parser(dictionnary)
-    #Data.build_json(pinyin_yaml_path)
+    pinyin_engine = PinyinEngine(data.dc)
 
+    while True:
+
+        print("\n -=- \n")
+
+        pinyins_input = input(" > Write a word :")
+
+
+
+        print("\n -=- \n")
 
 if __name__ == "__main__":
 

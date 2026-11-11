@@ -92,7 +92,7 @@ class Data:
 
                 self.write_in_json(json_file)
 
-            pp.pprint(self.dc)
+            #pp.pprint(self.dc)
             #print(len(self.dc.keys()))
         except FileNotFoundError:
             print(f"Dictionary source file {source_file} not found")
