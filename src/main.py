@@ -15,15 +15,19 @@ def main():
 
     pinyin_engine = PinyinEngine(data.dc)
 
-    while True:
+    #while True:
 
-        print("\n -=- \n")
+    print("\n -=- \n")
 
-        pinyins_input = input(" > Write a word :")
+    pinyins_input = str(input(" > Write a word :"))
 
+    #1 Segementation
 
+    segments: list[str] = pinyin_engine.segment(pinyins_input)
 
-        print("\n -=- \n")
+    pinyin_engine.search(segments)
+
+    print("\n -=- \n")
 
 if __name__ == "__main__":
 

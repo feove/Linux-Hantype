@@ -1,18 +1,30 @@
 
-
 class PinyinEngine:
 
     def __init__(self, dictionary):
-        self.dictionary = dictionary
+        self.dc = dictionary
 
-    def search(self, pinyin: str):
+    def segment(self, text: str) -> list[str]:
+        """Split continuous Pinyin into syllables."""
+
+        word = ""
+        pinyins=[]
+
+        for c in text:
+
+            word += str(c)
+
+            if len(word) > 1 and word in self.dc:
+                pinyins.append(word)
+                word=""
+
+        return pinyins
+
+    def search(self, pinyins: list[str] = []):
         """Find Chinese characters matching Pinyin."""
-        pass
+
+        print(pinyins)
 
     def suggest(self, pinyin: str):
         """Return ranked Chinese candidate words."""
-        pass
-
-    def segment(self, pinyin: str):
-        """Split continuous Pinyin into syllables."""
         pass
