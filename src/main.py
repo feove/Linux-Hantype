@@ -5,13 +5,14 @@ from pinyin_engine import PinyinEngine
 import sys
 
 source_path="data/luna_pinyin.txt"
-dictionnary_path="data/pinyins.json"
+words_dict_path="data/words.json"
+characters_dict_path="data/characters.json"
 
 
 def main():
 
     data = Data()
-    data.fill_dictionnary(source_path,dictionnary_path)
+    data.fill_dictionnaries(source_path,characters_dict_path,words_dict_path)
 
     pinyin_engine = PinyinEngine(data.dc)
 

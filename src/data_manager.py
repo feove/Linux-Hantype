@@ -60,7 +60,7 @@ class Data:
         with open(json_file, "w", encoding="utf-8") as f:
             json.dump(self.dc, f, indent=2, ensure_ascii=False)
 
-    def fill_dictionnary(self, source_file, json_file):
+    def fill_dictionnaries(self, source_file, characters_json, words_json):
 
 
         pp = pprint.PrettyPrinter(indent=4, width=50)
