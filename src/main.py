@@ -2,19 +2,16 @@
 
 from data_manager import Data
 from pinyin_engine import PinyinEngine
+import sources
 import sys
-
-source_path="data/luna_pinyin.txt"
-words_dict_path="data/words.json"
-characters_dict_path="data/characters.json"
 
 
 def main():
 
     data = Data()
-    data.fill_dictionnaries(source_path,characters_dict_path,words_dict_path)
+    data.fill_dictionnaries(sources.pathes)
 
-    pinyin_engine = PinyinEngine(data.dc)
+    pinyin_engine = PinyinEngine(data)
 
     #while True:
 
@@ -22,11 +19,11 @@ def main():
 
     pinyins_input = str(input(" > Write a word :"))
 
-    #1 Segementation
+    #1 search word
 
-    segments: list[str] = pinyin_engine.segment(pinyins_input)
 
-    pinyin_engine.search(segments)
+    # Segementation
+    #segments: list[str] = pinyin_engine.segment(pinyins_input)
 
     print("\n -=- \n")
 

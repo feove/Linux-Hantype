@@ -8,104 +8,59 @@ import hanzidentifier
 class String:
 
     @staticmethod
-    def is_string(s):
-         return not isinstance(s,str)
+    def type_checker(string):
+
+        if not isinstance(string,str):
+            raise TypeError(f"{string} must be a string")
 
     @staticmethod
-    def contains_number(s):
+    def apply_format(s):
+        String.type_checker(s)
 
-        if String.is_string(s):
-             raise TypeError("source_file must be a string")
+        s.lower()
+        s.replace(" ", "")
 
-        return any(ch.isdigit() for ch in s)
-
+        return s
 
 class Data:
 
     def __init__(self):
-        self.dc = {}
-
-    @staticmethod
-    def is_valid_line(line: str) -> bool:
-        items = line.rstrip("\r\n").split("\t")
-
-        return (
-            len(items) >= 2
-            and bool(items[0])
-            and bool(items[1])
-        )
-
-    @staticmethod
-    def splitor(s) -> list[str]:
-
-        items = s.rstrip("\r\n").split("\t")
-
-        if len(items) < 2:
-            return []
-
-        return [
-            items[0],
-            items[1].replace(" ", "")
-        ]
-
-    def add_item(self,key,value):
-        if key in self.dc:
-
-            self.dc[key].append(value)
-        else:
-            self.dc.setdefault(key,[value])
-
-    def write_in_json(self,json_file):
-
-        with open(json_file, "w", encoding="utf-8") as f:
-            json.dump(self.dc, f, indent=2, ensure_ascii=False)
-
-    def fill_dictionnaries(self, source_file, characters_json, words_json):
+        self.characters_dc = {}
+        self.words_dc = {}
 
 
-        pp = pprint.PrettyPrinter(indent=4, width=50)
 
-        if String.is_string(source_file):
-            raise TypeError("source_file must be a string")
-
-        if  String.is_string(json_file):
-            raise TypeError("json_file must be a string")
+    def fill_characters_dc(self,characters_src):
 
         try:
 
-            with open(source_file, "r", encoding="utf-8") as src:
+            with open(characters_src) as src:
 
-                for line in src:
+                self.characters_dc = json.load(src)
 
-                    if Data.is_valid_line(line) == False:
-                        continue
-
-
-                    items = Data.splitor(line)
-                    value = items[0]  # Chinese Character
-
-                    key = items[1] #One or more Pinyins
-
-                    self.add_item(key,value)
-
-                self.write_in_json(json_file)
-
-            #pp.pprint(self.dc)
-            #print(len(self.dc.keys()))
         except FileNotFoundError:
-            print(f"Dictionary source file {source_file} not found")
+            print(f"Dictionary source file {characters_src} not found")
 
 
-
-    def build_json(self, file_path):
-
-        if not isinstance(file_path, str):
-            raise TypeError("file_path must be a string")
+    def fill_words_dc(self,words_src):
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                print(data)
+
+            with open(words_src) as src:
+
+                self.words_dc = json.load(src)
 
         except FileNotFoundError:
-            print(f"Dictionary file {file_path} not found")
+            print(f"Dictionary source file {words_src} not found")
+
+
+    def fill_dictionnaries(self, sources):
+
+        characters_src = sources["characters"]
+        words_src = sources["words"]
+
+        String.type_checker(characters_src)
+        String.type_checker(words_src)
+
+        self.fill_words_dc(characters_src)
+        self.fill_characters_dc(words_src)

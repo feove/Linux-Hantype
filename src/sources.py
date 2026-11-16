@@ -1,6 +1,6 @@
 #!/usr/bin/python
 
-sources = {
-    "characters":"source1",
-    "words":"source1"
+pathes = {
+    "characters":"data/v2/characters.json",
+    "words":"data/v2/words.json"
 }
