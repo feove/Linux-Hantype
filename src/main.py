@@ -17,13 +17,15 @@ def main():
 
     print("\n -=- \n")
 
-    pinyins_input = str(input(" > Write a word :"))
+
+    pinyins_input = str(input(" > Write a word : "))
 
     #1 search word
-
+    suggestions = pinyin_engine.suggestions_maker(pinyins_input)
 
     # Segementation
     #segments: list[str] = pinyin_engine.segment(pinyins_input)
+
 
     print("\n -=- \n")
 

@@ -2,7 +2,7 @@ from array import array
 import json
 from operator import le
 import pprint
-import hanzidentifier
+#import hanzidentifier
 
 
 class String:
@@ -15,12 +15,8 @@ class String:
 
     @staticmethod
     def apply_format(s):
-        String.type_checker(s)
 
-        s.lower()
-        s.replace(" ", "")
-
-        return s
+        return s.lower().replace(" ", "")
 
 class Data:
 
@@ -62,5 +58,5 @@ class Data:
         String.type_checker(characters_src)
         String.type_checker(words_src)
 
-        self.fill_words_dc(characters_src)
-        self.fill_characters_dc(words_src)
+        self.fill_characters_dc(characters_src)
+        self.fill_words_dc(words_src)

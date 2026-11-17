@@ -1,6 +1,6 @@
 #!/usr/bin/python
 
 pathes = {
-    "characters":"data/v2/characters.json",
-    "words":"data/v2/words.json"
+    "characters": "data/sources/v2/characters.json",
+    "words": "data/sources/v2/words.json"
 }
