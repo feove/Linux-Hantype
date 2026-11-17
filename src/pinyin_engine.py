@@ -13,50 +13,39 @@ class PinyinEngine:
         dc = self.data.characters_dc
         return text in dc
 
-    def segmentor(self, text: str) -> list[str]:
+    def segmentor(self, text: str,sg_text: list[str]):
         """Split continuous Pinyin into syllables."""
 
+        #sg_text contains all pinyin syllables
         length = len(text)
-        sg_text=[] #contain all pinyin syllables
 
         if length < 2:
             return [text]
 
+        is_segmented = False
         start=0
-        i=0
+
         limit=6
 
-        tmp_txt = text[i]
+        tmp_txt = text[:2]
+        #"".join(sg_text)
+        for i in range(1,length):
 
-        while len("".join(sg_text)) != length:
 
-            if self.is_in_dictionary(tmp_txt):
 
+            tmp_size = len(tmp_txt)
+
+            if tmp_size > 1 and self.is_in_dictionary(tmp_txt):
 
                 sg_text.append(tmp_txt)
-                start=i
-                i += 1
-                tmp_txt = text[i+1]
+                tmp_txt = ""
+                start = i
 
-            else:
+                continue
 
-                print(sg_text)
-                print('"',tmp_txt,'"',"is not in dictionary")
-                print(i,start,tmp_txt)
-
-                if i - start > limit:
-                    i = start+1
-                    tmp_txt = text[start:i]
-                    if len(sg_text) != 0:
-                        sg_text.pop()
-
-                tmp_txt = text[:i]
-
-                i += 1
-
-            if i == 7:
-                break
-        return sg_text
+            if i == length-1:
+                i = start
+            tmp_txt += text[i]
 
     def search_word(self,input,sgt):
         """Return empty string if word not found"""
@@ -78,10 +67,10 @@ class PinyinEngine:
         String.apply_format(text)
 
         sgt = []
-
+        sg_text = []
         self.search_word(text,sgt)
 
-        sg_text = self.segmentor(text)
+        self.segmentor(text,sg_text)
 
         print(sg_text)
 
