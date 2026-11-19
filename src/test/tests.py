@@ -28,8 +28,9 @@ class TestPinyinSegmentation(unittest.TestCase):
         expected = ["ni", "hao"]
 
         self.assertEqual(segments, expected, "Ni Hao test failed")
+        print(segments)
 
-    '''def test_segmentation_2(self):
+    def test_segmentation_2(self):
         text = "zhongguo"
         segments = []
 
@@ -38,6 +39,7 @@ class TestPinyinSegmentation(unittest.TestCase):
         expected = ["zhong", "guo"]
 
         self.assertEqual(segments, expected, "Zhong Guo test failed")
+        print(segments)
 
     def test_segmentation_3(self):
         text = "xuesheng"
@@ -48,7 +50,7 @@ class TestPinyinSegmentation(unittest.TestCase):
         expected = ["xue", "sheng"]
 
         self.assertEqual(segments, expected, "Xue Sheng test failed")
+        print(segments)
 
-    '''
 if __name__ == "__main__":
     unittest.main()

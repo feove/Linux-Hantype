@@ -1,4 +1,6 @@
 
+from operator import length_hint
+
 from data_manager import Data
 from data_manager import String
 
@@ -8,49 +10,36 @@ class PinyinEngine:
         self.data = data
         self.suggestions=[]
 
-    def is_in_dictionary(self,text: str):
-
-        dc = self.data.characters_dc
-        return text in dc
-
     def segmentor(self, text: str,sg_text: list[str]):
         """Split continuous Pinyin into syllables."""
 
-        #sg_text contains all pinyin syllables
-        length = len(text)
+        dc = self.data.characters_dc
 
-        start=0
+        size=len(text)
+        i=0
+
         max_pinyin_size=6
-        pinyin=""
 
+        while i < size:
 
-        skip = 0
-        #"".join(sg_text)
-        #nihao
-        for i in range(length):
+            inc=1
+            pinyin="invalid"
+            key=text[i]
 
-            pny_found = False
             for j in range(1,max_pinyin_size):
 
+                if key in dc:
+                    inc=len(key)
+                    pinyin=key
 
-                pinyin=""
-                start=i
-                key = text[start:j]
-                print(f"Key = {key}")
+                if i + j == size:
+                    break
 
-                if self.is_in_dictionary(key):
-                    pny_found = True
-                    pinyin = key
-                    skip = j
-
-            if not pny_found:
-                pinyin = "Pinyin not found"
-
+                key += text[i+j]
 
             sg_text.append(pinyin)
-            i += skip
-           # print(text[i])
-            #print(i)
+            i += inc
+            #text[i]
 
 
     def search_word(self,input,sgt):
