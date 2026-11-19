@@ -19,33 +19,39 @@ class PinyinEngine:
         #sg_text contains all pinyin syllables
         length = len(text)
 
-        if length < 2:
-            return [text]
-
-        is_segmented = False
         start=0
+        max_pinyin_size=6
+        pinyin=""
 
-        limit=6
 
-        tmp_txt = text[:2]
+        skip = 0
         #"".join(sg_text)
-        for i in range(1,length):
+        #nihao
+        for i in range(length):
+
+            pny_found = False
+            for j in range(1,max_pinyin_size):
 
 
+                pinyin=""
+                start=i
+                key = text[start:j]
+                print(f"Key = {key}")
 
-            tmp_size = len(tmp_txt)
+                if self.is_in_dictionary(key):
+                    pny_found = True
+                    pinyin = key
+                    skip = j
 
-            if tmp_size > 1 and self.is_in_dictionary(tmp_txt):
+            if not pny_found:
+                pinyin = "Pinyin not found"
 
-                sg_text.append(tmp_txt)
-                tmp_txt = ""
-                start = i
 
-                continue
+            sg_text.append(pinyin)
+            i += skip
+           # print(text[i])
+            #print(i)
 
-            if i == length-1:
-                i = start
-            tmp_txt += text[i]
 
     def search_word(self,input,sgt):
         """Return empty string if word not found"""
@@ -77,8 +83,6 @@ class PinyinEngine:
         self.search_hanzi(sg_text,sgt)
 
         return sgt
-
-
 
 
     def print(self, sgt):

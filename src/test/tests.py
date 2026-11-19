@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from data_manager import Data
+from pinyin_engine import PinyinEngine
+import sources
+
+
+class TestPinyinSegmentation(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        data = Data()
+        data.fill_dictionnaries(sources.pathes)
+        cls.pinyin_engine = PinyinEngine(data)
+
+    def test_segmentation_1(self):
+        text = "nihao"
+        segments = []
+
+        self.pinyin_engine.segmentor(text, segments)
+
+        expected = ["ni", "hao"]
+
+        self.assertEqual(segments, expected, "Ni Hao test failed")
+
+    '''def test_segmentation_2(self):
+        text = "zhongguo"
+        segments = []
+
+        self.pinyin_engine.segmentor(text, segments)
+
+        expected = ["zhong", "guo"]
+
+        self.assertEqual(segments, expected, "Zhong Guo test failed")
+
+    def test_segmentation_3(self):
+        text = "xuesheng"
+        segments = []
+
+        self.pinyin_engine.segmentor(text, segments)
+
+        expected = ["xue", "sheng"]
+
+        self.assertEqual(segments, expected, "Xue Sheng test failed")
+
+    '''
+if __name__ == "__main__":
+    unittest.main()

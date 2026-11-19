@@ -3,7 +3,6 @@
 from data_manager import Data
 from pinyin_engine import PinyinEngine
 import sources
-import sys
 
 
 def main():
