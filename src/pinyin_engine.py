@@ -10,6 +10,15 @@ class PinyinEngine:
         self.data = data
         self.suggestions=[]
 
+    @staticmethod
+    def is_last_pinyin_invalid(sg_text: list[str]) -> bool:
+
+        if sg_text == []:
+            return False
+        size = len(sg_text)
+
+        return sg_text[size - 1] == "invalid"
+
     def segmentor(self, text: str,sg_text: list[str]):
         """Split continuous Pinyin into syllables."""
 
@@ -17,7 +26,6 @@ class PinyinEngine:
 
         size=len(text)
         i=0
-
         max_pinyin_size=6
 
         while i < size:
@@ -26,7 +34,7 @@ class PinyinEngine:
             pinyin="invalid"
             key=text[i]
 
-            for j in range(1,max_pinyin_size):
+            for j in range(1,max_pinyin_size + 1):
 
                 if key in dc:
                     inc=len(key)
@@ -37,18 +45,16 @@ class PinyinEngine:
 
                 key += text[i+j]
 
-            sg_text.append(pinyin)
+            if pinyin != "invalid" or not self.is_last_pinyin_invalid(sg_text):
+                sg_text.append(pinyin)
+
             i += inc
-            #text[i]
 
-
-    def search_word(self,input,sgt):
-        """Return empty string if word not found"""
-
+    def search_word(self, text: str, sgt: list[str]):
         dc = self.data.words_dc
 
-        if input in dc :
-            sgt.append(dc[input])
+        if text in dc:
+            sgt.extend(dc[text])
 
 
     def search_hanzi(self,input_seg,sgt):
@@ -59,17 +65,15 @@ class PinyinEngine:
     def suggestions_maker(self,text) -> list[str]:
 
         String.type_checker(text)
-        String.apply_format(text)
+        text = String.apply_format(text)
 
         sgt = []
         sg_text = []
-        self.search_word(text,sgt)
 
-        self.segmentor(text,sg_text)
-
-        print(sg_text)
-
-        self.search_hanzi(sg_text,sgt)
+        word_found = self.search_word(text,sgt)
+        if not word_found:
+            self.segmentor(text,sg_text)
+            self.search_hanzi(sg_text,sgt)
 
         return sgt
 
