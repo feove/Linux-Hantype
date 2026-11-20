@@ -11,10 +11,11 @@ class PinyinEngine:
 
     def __init__(self, data: Data):
         self.data = data
+        self.segmentations=[]
         self.suggestions=[]
 
     @staticmethod
-    def is_last_pinyin_invalid(sg_text: list[str]) -> bool:
+    def last_invalid(sg_text: list[str]) -> bool:
 
         if sg_text == []:
             return False
@@ -22,8 +23,22 @@ class PinyinEngine:
 
         return sg_text[size - 1] == "invalid"
 
-    def segmentor(self, text: str,sg_text: list[str]):
+    def add_pinyin(self,pinyin):
+
+        sgt = self.segmentations
+
+        last_invalid = self.last_invalid(sgt)
+
+        if pinyin != "invalid" or not last_invalid :
+            self.segmentations.append(pinyin)
+
+    def add_suggestion(self,suggestion,pos:int):
+        self.suggestions.insert(pos,suggestion)
+
+    def segmentor(self, text: str):
         """Split continuous Pinyin into syllables."""
+
+        self.segmentations.clear()
 
         dc = self.data.characters_dc
         size=len(text)
@@ -46,9 +61,8 @@ class PinyinEngine:
 
                 key += text[i+j]
 
-            last_invalid = self.is_last_pinyin_invalid(sg_text)
-            if pinyin != "invalid" or not last_invalid :
-                sg_text.append(pinyin)
+
+            self.add_pinyin(pinyin)
 
             i += inc
 
@@ -61,22 +75,24 @@ class PinyinEngine:
 
         return False
 
-    def search_hanzi(self,sg_text: list[str]):
 
+    def search_hanzi(self):
         dc = self.data.characters_dc
-        i_pny = 0
 
-        for i_s in range(SUGGESTION_NUMBER):
+        for i in range(SUGGESTION_NUMBER):
+            suggestion = ""
 
-            for pinyin in sg_text:
-
-                size = len(dc[pinyin])
-
-                if i_s == size:
+            for pinyin in self.segmentations:
+                if pinyin == "invalid":
                     continue
 
-                self.suggestions.extend(dc[pinyin][i_pny])
-                i_pny += 1
+                candidates = dc[pinyin]
+
+                if i < len(candidates):
+                    suggestion += candidates[i]
+
+            if suggestion:
+                self.suggestions.append(suggestion)
 
     def suggestions_maker(self,text):
 
@@ -86,21 +102,36 @@ class PinyinEngine:
         word_found = self.search_word(text)
 
         if not word_found:
-            sg_text = []
-            self.segmentor(text,sg_text)
-            self.search_hanzi(sg_text)
 
-    def print_suggestions(self):
-        sgt = self.suggestions
+            self.segmentor(text)
+            self.search_hanzi()
 
-        if not isinstance(sgt,list):
-            return
+
+    def print_segmentation(self):
+
+        sgt = self.segmentations
 
         length = len(sgt)
-        print("\n suggestions \n")
+        print("\n > Segmentation: [ ",end="")
 
         for i in range(length):
-            print(f"\t#{i}. {sgt[i]}")
+            end = "" if i == length-1 else ", "
 
-        print(" -- ")
+            print(f"\"{sgt[i]}\"",end=end)
+        print(" ]\n")
+
+
+    def print_suggestions(self):
+        sgs = self.suggestions
+
+        if not isinstance(sgs,list):
+            return
+
+        length = len(sgs)
+        print("\n > Suggestions: \n")
+
+        for i in range(length):
+            print(f"\t#{i+1}. {sgs[i]}")
+
+
         return
