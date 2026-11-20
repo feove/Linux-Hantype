@@ -4,7 +4,10 @@ from operator import length_hint
 from data_manager import Data
 from data_manager import String
 
+SUGGESTION_NUMBER=3
+
 class PinyinEngine:
+
 
     def __init__(self, data: Data):
         self.data = data
@@ -23,13 +26,11 @@ class PinyinEngine:
         """Split continuous Pinyin into syllables."""
 
         dc = self.data.characters_dc
-
         size=len(text)
         i=0
         max_pinyin_size=6
 
         while i < size:
-
             inc=1
             pinyin="invalid"
             key=text[i]
@@ -45,46 +46,61 @@ class PinyinEngine:
 
                 key += text[i+j]
 
-            if pinyin != "invalid" or not self.is_last_pinyin_invalid(sg_text):
+            last_invalid = self.is_last_pinyin_invalid(sg_text)
+            if pinyin != "invalid" or not last_invalid :
                 sg_text.append(pinyin)
 
             i += inc
 
-    def search_word(self, text: str, sgt: list[str]):
+    def search_word(self, text: str):
         dc = self.data.words_dc
 
         if text in dc:
-            sgt.extend(dc[text])
+            self.suggestions.extend(dc[text])
+            return True
 
+        return False
 
-    def search_hanzi(self,input_seg,sgt):
+    def search_hanzi(self,sg_text: list[str]):
 
-        return
+        dc = self.data.characters_dc
+        i_pny = 0
 
+        for i_s in range(SUGGESTION_NUMBER):
 
-    def suggestions_maker(self,text) -> list[str]:
+            for pinyin in sg_text:
+
+                size = len(dc[pinyin])
+
+                if i_s == size:
+                    continue
+
+                self.suggestions.extend(dc[pinyin][i_pny])
+                i_pny += 1
+
+    def suggestions_maker(self,text):
 
         String.type_checker(text)
         text = String.apply_format(text)
 
-        sgt = []
-        sg_text = []
+        word_found = self.search_word(text)
 
-        word_found = self.search_word(text,sgt)
         if not word_found:
+            sg_text = []
             self.segmentor(text,sg_text)
-            self.search_hanzi(sg_text,sgt)
+            self.search_hanzi(sg_text)
 
-        return sgt
-
-
-    def print(self, sgt):
+    def print_suggestions(self):
+        sgt = self.suggestions
 
         if not isinstance(sgt,list):
             return
 
         length = len(sgt)
+        print("\n suggestions \n")
 
         for i in range(length):
             print(f"\t#{i}. {sgt[i]}")
+
+        print(" -- ")
         return

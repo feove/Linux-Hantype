@@ -2,13 +2,13 @@
 
 from data_manager import Data
 from pinyin_engine import PinyinEngine
-import sources
+import sources as sc
 
 
 def main():
 
     data = Data()
-    data.fill_dictionnaries(sources.pathes)
+    data.fill_dictionnaries(sc.pathes)
 
     pinyin_engine = PinyinEngine(data)
 
@@ -19,12 +19,9 @@ def main():
 
     pinyins_input = str(input(" > Write a word : "))
 
-    #1 search word
-    suggestions = pinyin_engine.suggestions_maker(pinyins_input)
+    pinyin_engine.suggestions_maker(pinyins_input)
 
-    # Segementation
-    #segments: list[str] = pinyin_engine.segment(pinyins_input)
-
+    pinyin_engine.print_suggestions()
 
     print("\n -=- \n")
 
