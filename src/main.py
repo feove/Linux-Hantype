@@ -1,7 +1,7 @@
 #!/usr/bin/python
 
 from data_manager import Data
-from pinyin_engine import PinyinEngine
+from pn_engine import PinyinEngine
 import sources as sc
 
 
@@ -19,7 +19,7 @@ def main():
 
     pinyins_input = str(input(" > Write a word : "))
 
-    pe.suggestions_maker(pinyins_input)
+    pe.run(pinyins_input)
 
     pe.print_segmentation()
 

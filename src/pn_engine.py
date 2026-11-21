@@ -11,8 +11,9 @@ class PinyinEngine:
 
     def __init__(self, data: Data):
         self.data = data
+
         self.segmentations=[]
-        self.suggestions=[]
+        self.suggestions=[[] for _ in range(SUGGESTION_NUMBER)]
 
     @staticmethod
     def last_invalid(sg_text: list[str]) -> bool:
@@ -76,25 +77,31 @@ class PinyinEngine:
         return False
 
 
-    def search_hanzi(self):
+    def score_bigram(self,hanzi1, hanzi2):
+
+        pass
+
+    def suggestor(self):
         dc = self.data.characters_dc
 
-        for i in range(SUGGESTION_NUMBER):
-            suggestion = ""
 
-            for pinyin in self.segmentations:
-                if pinyin == "invalid":
-                    continue
+        sg=self.segmentations
+        size=len(sg)
 
-                candidates = dc[pinyin]
+        pn_1=0
+        pn_2=1
 
-                if i < len(candidates):
-                    suggestion += candidates[i]
 
-            if suggestion:
-                self.suggestions.append(suggestion)
+        while pn_2 < size:
 
-    def suggestions_maker(self,text):
+            if sg[pn_1] != "invalid" and sg[pn_2] != "invalid":
+
+                print(sg[pn_1],sg[pn_2])
+
+            pn_1 += 1
+            pn_2 += 1
+
+    def run(self,text):
 
         String.type_checker(text)
         text = String.apply_format(text)
@@ -104,7 +111,7 @@ class PinyinEngine:
         if not word_found:
 
             self.segmentor(text)
-            self.search_hanzi()
+            self.suggestor()
 
 
     def print_segmentation(self):
