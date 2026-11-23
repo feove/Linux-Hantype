@@ -1,7 +1,8 @@
-from array import array
+
 import json
-from operator import le
-import pprint
+import orjson
+
+
 #import hanzidentifier
 
 
@@ -35,11 +36,10 @@ class Data:
             print(f"Dictionary source file {characters_src} not found")
 
 
-    def fill_bigrams_dc(self,bigrams_src):
-
+    def fill_bigrams_dc(self, bigrams_src):
         try:
-            with open(bigrams_src) as src:
-                self.bigrams_dc = json.load(src)
+            with open(bigrams_src, "rb") as src:
+                self.bigrams_dc = orjson.loads(src.read())
 
         except FileNotFoundError:
             print(f"Dictionary source file {bigrams_src} not found")

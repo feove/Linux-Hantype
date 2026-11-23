@@ -33,8 +33,9 @@ class PinyinEngine:
         if pinyin != "invalid" or not last_invalid :
             self.segmentations.append(pinyin)
 
-    def add_suggestion(self,suggestion,pos:int):
-        self.suggestions.insert(pos,suggestion)
+    def add_suggestion(self,hanzi,pos:int):
+
+        self.suggestions[pos].append(hanzi)
 
     def segmentor(self, text: str):
         """Split continuous Pinyin into syllables."""
@@ -77,12 +78,16 @@ class PinyinEngine:
         return False
 
 
-    def score_bigram(self,hanzi1, hanzi2):
+    def top_score_bigrams(self,hanzi1, hanzi2):
+
+        word = hanzi1+hanzi2
+
+        dc = self.data.bigrams_dc
 
         pass
 
     def suggestor(self):
-        dc = self.data.characters_dc
+        dc = self.data.bigrams_dc
 
 
         sg=self.segmentations
@@ -91,17 +96,23 @@ class PinyinEngine:
         pn_1=0
         pn_2=1
 
-
         while pn_2 < size:
 
             if sg[pn_1] != "invalid" and sg[pn_2] != "invalid":
+                bigram=sg[pn_1]+sg[pn_2]
 
-                print(sg[pn_1],sg[pn_2])
+                if bigram in dc:
+
+                    keys = list(dc[bigram].keys())
+
+                    for s in range(SUGGESTION_NUMBER):
+                        text=keys[s]
+                        self.add_suggestion(text,s)
 
             pn_1 += 1
             pn_2 += 1
 
-    def run(self,text):
+    def check(self,text):
 
         String.type_checker(text)
         text = String.apply_format(text)

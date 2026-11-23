@@ -19,7 +19,7 @@ def main():
 
     pinyins_input = str(input(" > Write a word : "))
 
-    pe.run(pinyins_input)
+    pe.check(pinyins_input)
 
     pe.print_segmentation()
 
