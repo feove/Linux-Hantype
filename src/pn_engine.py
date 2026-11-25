@@ -5,64 +5,46 @@ from itertools import islice
 from data_manager import Data
 from data_manager import String
 
-SUGGESTION_NUMBER=3
 
 class PinyinEngine:
 
-
+    MAX_SGT = 3
     def __init__(self, data: Data):
+        max=PinyinEngine.MAX_SGT
+
         self.data = data
-
         self.segmentations=[]
-        self.suggestions=[[] for _ in range(SUGGESTION_NUMBER)]
+        self.frequencies=[[] for _ in range(max)]
+        self.suggestions=[[] for _ in range(max)]
 
-    @staticmethod
-    def last_invalid(sg_text: list[str]) -> bool:
+    def top_score_bigrams(self, pinyin: str, hanzi: str) -> float:
+         candidates = self.data.bigrams_dc.get(pinyin, {})
+         frequency = candidates.get(hanzi, 0)
 
-        if sg_text == []:
-            return False
-        size = len(sg_text)
+         return math.log1p(frequency)
 
-        return sg_text[size - 1] == "invalid"
 
     def add_pinyin(self,pinyin):
-
-        sgt = self.segmentations
-
-        last_invalid = self.last_invalid(sgt)
-
-        if pinyin != "invalid" or not last_invalid :
-            self.segmentations.append(pinyin)
+        self.segmentations.append(pinyin)
 
     def is_empty(self,pos:int):
         return len(self.suggestions[pos]) == 0
 
     def add_suggestion(self,hanzi,pos:int):
-
         self.suggestions[pos].append(hanzi)
 
-    def pop_hanzi(self,pos:int):
-        if self.is_empty(pos) == False:
+    def add_frequency(self,freq,pos:int):
+        self.frequencies[pos].append(round(math.log1p(freq),3))
 
-            self.suggestions[pos].pop()
+    def pop_hanzi(self,id:int):
+        if self.is_empty(id) == False:
+            self.suggestions[id].pop()
 
-    def add_hanzi(self,hanzi,pos:int):
-        self.suggestions[pos].append(hanzi)
-
-    @staticmethod
-    def slitor(text) -> list[str]:
-        res = list(text)
-
-        return res
+    def add_hanzi(self,hanzi,id:int):
+        self.suggestions[id].append(hanzi)
 
     def syllables_counter(self):
-
-        count=0
-        for sy in self.segmentations:
-            if sy != "invalid":
-                count+=1
-
-        return count
+        return len(self.segmentations)
 
 
     def segmentor(self, text: str):
@@ -74,26 +56,26 @@ class PinyinEngine:
         size=len(text)
         i=0
         max_pinyin_size=6
+        pinyin=""
 
         while i < size:
             inc=1
-            pinyin="invalid"
+            valid=False
             key=text[i]
 
             for j in range(1,max_pinyin_size + 1):
-
                 if key in dc:
                     inc=len(key)
                     pinyin=key
+                    valid=True
 
                 if i + j == size:
                     break
 
                 key += text[i+j]
 
-
-            self.add_pinyin(pinyin)
-
+            if valid:
+                self.add_pinyin(pinyin)
             i += inc
 
     def search_word(self, text: str):
@@ -105,72 +87,74 @@ class PinyinEngine:
 
         return False
 
+    def one_syllable(self):
 
-    def top_score_bigrams(self, pinyin: str, hanzi: str) -> float:
-        candidates = self.data.bigrams_dc.get(pinyin, {})
-        frequency = candidates.get(hanzi, 0)
+        dc=self.data.characters_dc
+        key=self.segmentations[0]
 
-        return math.log1p(frequency)
+        if key in dc:
+            values=dc[key]
+            size = len(values)
+            for id in range(self.MAX_SGT):
+                if id < size:
+                    self.add_suggestion(values[id],id)
+
+
+    def two_syllables(self,text=None):
+
+        dc=self.data.bigrams_dc
+        seg=self.segmentations
+
+        bigram="".join(seg) if text == None else text
+        freq=[[] for _ in range(self.MAX_SGT)]
+
+        if bigram in dc:
+            keys = list(dc[bigram].keys())
+            values = list(dc[bigram].values())
+            size = len(keys)
+            for id in range(self.MAX_SGT):
+                if id < size:
+                    self.add_suggestion(keys[id],id)
+                    self.add_frequency(values[id],id)
+
+        return freq
+
+    def more_syllables(self):
+
+        seg=self.segmentations
+        size=len(seg)
+
+        bigram = "".join(map(str, seg[:2]))
+        del seg[:2]
+
+        self.two_syllables(bigram)
+
+        print(self.frequencies)
 
 
     def suggestor(self):
-        dc_bigrams=self.data.bigrams_dc
-        dc_characters=self.data.characters_dc
-        sg = self.segmentations
 
-        pn_1 = 0
-        pn_2 = 1
+        count=self.syllables_counter()
 
+        if count == 0:
+            return
 
-        prev_freq=[0,0,0]
+        match count:
 
-
-        while pn_2 < len(sg):
-
-            if sg[pn_1] != "invalid" and sg[pn_2] != "invalid":
-
-                key=sg[pn_1]+sg[pn_2]
-
-                if key in dc_bigrams:
-
-
-                    #print(key)
-                    hanzis = list(dc_bigrams[key].keys())
-                    freq = list(dc_bigrams[key].values())
-
-
-                    split_hz = PinyinEngine.slitor(hanzis[0])
-                    #print(f"Split [",split_hz,"]")
-
-
-                    if freq[0] > prev_freq[0]:
-
- #                       print("BEFORE",split_hz)
-
-                        self.pop_hanzi(0)
-#                        print("AFTER",split_hz,"\n")
-
-                    self.suggestions[0].extend(split_hz)
-                    prev_freq[0] = freq[0]
-
-                    #print("split list:",split_hanzis)
-
-
-            pn_1 += 1
-            pn_2 += 1
+            case 1:
+                self.one_syllable()
+            case 2:
+                self.two_syllables()
+            case _:
+                self.more_syllables()
 
     def check(self,text):
 
         String.type_checker(text)
         text = String.apply_format(text)
 
-        word_found = self.search_word(text)
-
-        if not word_found:
-
-            self.segmentor(text)
-            self.suggestor()
-
+        self.segmentor(text)
+        self.suggestor()
 
     def print_segmentation(self):
 
@@ -196,7 +180,8 @@ class PinyinEngine:
         print("\n > Suggestions: \n")
 
         for i in range(length):
-            print(f"\t#{i+1}. {sgs[i]}")
+            if len(sgs[i]) > 0:
+                print(f"\t#{i+1}. {sgs[i]}")
 
 
         return
@@ -204,7 +189,7 @@ class PinyinEngine:
         """keys = list(dc_bigrams[key].keys())
         frequencies = list(dc_bigrams[key].values())
 
-        for s in range(SUGGESTION_NUMBER):
+        for s in range(self.MAX_SGT):
 
             pos=s
             #print(f"text{s}",bigram)
