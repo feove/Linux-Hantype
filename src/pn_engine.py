@@ -1,6 +1,7 @@
 
+import math
 from operator import length_hint
-
+from itertools import islice
 from data_manager import Data
 from data_manager import String
 
@@ -33,9 +34,36 @@ class PinyinEngine:
         if pinyin != "invalid" or not last_invalid :
             self.segmentations.append(pinyin)
 
+    def is_empty(self,pos:int):
+        return len(self.suggestions[pos]) == 0
+
     def add_suggestion(self,hanzi,pos:int):
 
         self.suggestions[pos].append(hanzi)
+
+    def pop_hanzi(self,pos:int):
+        if self.is_empty(pos) == False:
+
+            self.suggestions[pos].pop()
+
+    def add_hanzi(self,hanzi,pos:int):
+        self.suggestions[pos].append(hanzi)
+
+    @staticmethod
+    def slitor(text) -> list[str]:
+        res = list(text)
+
+        return res
+
+    def syllables_counter(self):
+
+        count=0
+        for sy in self.segmentations:
+            if sy != "invalid":
+                count+=1
+
+        return count
+
 
     def segmentor(self, text: str):
         """Split continuous Pinyin into syllables."""
@@ -78,36 +106,55 @@ class PinyinEngine:
         return False
 
 
-    def top_score_bigrams(self,hanzi1, hanzi2):
+    def top_score_bigrams(self, pinyin: str, hanzi: str) -> float:
+        candidates = self.data.bigrams_dc.get(pinyin, {})
+        frequency = candidates.get(hanzi, 0)
 
-        word = hanzi1+hanzi2
+        return math.log1p(frequency)
 
-        dc = self.data.bigrams_dc
-
-        pass
 
     def suggestor(self):
-        dc = self.data.bigrams_dc
+        dc_bigrams=self.data.bigrams_dc
+        dc_characters=self.data.characters_dc
+        sg = self.segmentations
+
+        pn_1 = 0
+        pn_2 = 1
 
 
-        sg=self.segmentations
-        size=len(sg)
+        prev_freq=[0,0,0]
 
-        pn_1=0
-        pn_2=1
 
-        while pn_2 < size:
+        while pn_2 < len(sg):
 
             if sg[pn_1] != "invalid" and sg[pn_2] != "invalid":
-                bigram=sg[pn_1]+sg[pn_2]
 
-                if bigram in dc:
+                key=sg[pn_1]+sg[pn_2]
 
-                    keys = list(dc[bigram].keys())
+                if key in dc_bigrams:
 
-                    for s in range(SUGGESTION_NUMBER):
-                        text=keys[s]
-                        self.add_suggestion(text,s)
+
+                    #print(key)
+                    hanzis = list(dc_bigrams[key].keys())
+                    freq = list(dc_bigrams[key].values())
+
+
+                    split_hz = PinyinEngine.slitor(hanzis[0])
+                    #print(f"Split [",split_hz,"]")
+
+
+                    if freq[0] > prev_freq[0]:
+
+ #                       print("BEFORE",split_hz)
+
+                        self.pop_hanzi(0)
+#                        print("AFTER",split_hz,"\n")
+
+                    self.suggestions[0].extend(split_hz)
+                    prev_freq[0] = freq[0]
+
+                    #print("split list:",split_hanzis)
+
 
             pn_1 += 1
             pn_2 += 1
@@ -153,3 +200,20 @@ class PinyinEngine:
 
 
         return
+
+        """keys = list(dc_bigrams[key].keys())
+        frequencies = list(dc_bigrams[key].values())
+
+        for s in range(SUGGESTION_NUMBER):
+
+            pos=s
+            #print(f"text{s}",bigram)
+
+            if frequencies[s] > last_frequencies[s]:
+                self.pop_hanzi(pos)
+                self.add_hanzi(sg[pn_1],pos)
+                self.add_hanzi(sg[pn_2],pos)
+            else:
+                self.add_hanzi(sg[pn_2],pos)
+
+            last_frequencies[s]=frequencies[s]"""
