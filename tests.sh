@@ -1,5 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
+set -e
 
-python src/tests/*
-
+PYTHONPATH=src python src/tests/segmentation.py
+PYTHONPATH=src python src/tests/suggestions.py

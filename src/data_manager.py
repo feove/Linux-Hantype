@@ -3,9 +3,6 @@ import json
 import orjson
 
 
-#import hanzidentifier
-
-
 class String:
 
     @staticmethod
