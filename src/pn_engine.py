@@ -1,15 +1,16 @@
 
 import math
-from os import path
-from posix import link
-from data_manager import Data, String
 from dataclasses import dataclass
 from itertools import islice
+
+from data_manager import Data, String
 
 
 class PinyinEngine:
 
     MAX_SUGGESTIONS = 3
+    MAX_PATHS = 100
+    MAX_BIGRAM_CANDIDATES = 50
 
     @dataclass
     class Suggestion:
@@ -120,59 +121,82 @@ class PinyinEngine:
                 score=math.log1p(frequency),
                 consumed=2
             )
+
     def more_syllables(self):
         seg = self.segmentations
         dc = self.data.bigrams_dc
         paths = []
-        size=len(seg)
 
-        if size < 2:
+        size = len(seg)
+
+        if size < 3:
             return
 
-        for i in range(size-1):
+        bigram = seg[0] + seg[1]
+        candidates = dc.get(bigram, {})
 
-            bigram = seg[i] + seg[i+1]
+        for hanzi, frequency in islice(
+            candidates.items(), self.MAX_BIGRAM_CANDIDATES
+        ):
+            paths.append(
+                (hanzi, math.log1p(frequency))
+            )
 
+        if not paths:
+            self.one_syllable()
+            return
+
+        consumed = 2
+
+
+        for i in range(1, size - 1):
+
+            bigram = seg[i] + seg[i + 1]
             candidates = dc.get(bigram, {})
 
-            for hanzi, frequency in islice(
-                candidates.items(), self.MAX_SUGGESTIONS
-            ):
-                frequency= round(math.log1p(frequency),5)
-                paths.append((hanzi,frequency))
+            new_paths = []
 
-#             paths.append((hanzi,))
-#             print("HANZI=",hanzi)
-        size=len(paths)
-        i=0
+            for hanzi, frequency in paths:
 
-        for hanzi,frequency in paths:
+                tail = hanzi[-1]
 
-            #print("HANZI =", hanzi)
-            tail=hanzi[1]
-            #print("TAIL",tail)
+                for next_hanzi, next_frequency in islice(
+                    candidates.items(), self.MAX_BIGRAM_CANDIDATES
+                ):
 
-            for j in range(i+1,size):
-                head=paths[j][0][0]
-                #print("HEAD=",head)
+                    head = next_hanzi[0]
 
-                if head == tail:
+                    if head == tail:
 
-                    new_tail=paths[j][0][1]
-                    new_frequency=paths[j][1]
+                        new_tail = next_hanzi[1]
 
-                    final_hanzi=hanzi+new_tail
-                    final_frequency=frequency*new_frequency
+                        final_hanzi = hanzi + new_tail
+                        final_frequency = (
+                            frequency + math.log1p(next_frequency)
+                        )
 
-                    length=len(final_hanzi)
+                        new_paths.append(
+                            (final_hanzi, final_frequency)
+                        )
 
-                    self.add_suggestion(final_hanzi,final_frequency,length)
+            if not new_paths:
+                break
+
+            new_paths.sort(
+                key=lambda path: path[1],
+                reverse=True
+            )
+
+            paths = new_paths[:self.MAX_PATHS]
+            consumed += 1
 
 
-            i+=1
-            #print("FREQUENCY =", frequency,"\n")
-
-            #PinyinEngine.Suggestion
+        for hanzi, frequency in paths:
+            self.add_suggestion(
+                hanzi=hanzi,
+                score=frequency,
+                consumed=consumed
+            )
 
     def suggestor(self):
         count = self.syllables_counter()
@@ -197,6 +221,7 @@ class PinyinEngine:
     def check(self, text: str):
         String.type_checker(text)
         text = String.apply_format(text)
+
         self.suggestions.clear()
 
         self.segmentor(text)
