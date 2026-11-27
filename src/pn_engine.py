@@ -1,51 +1,46 @@
 
 import math
-from operator import length_hint
-from itertools import islice
-from data_manager import Data
-from data_manager import String
+from dataclasses import dataclass
+
+from data_manager import Data, String
 
 
 class PinyinEngine:
 
-    MAX_SGT = 3
-    def __init__(self, data: Data):
-        max=PinyinEngine.MAX_SGT
+    MAX_SUGGESTIONS = 3
 
+    @dataclass
+    class Suggestion:
+        hanzi: str
+        score: float
+        consumed: int
+
+    def __init__(self, data: Data):
         self.data = data
-        self.segmentations=[]
-        self.frequencies=[[] for _ in range(max)]
-        self.suggestions=[[] for _ in range(max)]
+        self.segmentations: list[str] = []
+        self.suggestions: list[PinyinEngine.Suggestion] = []
 
     def top_score_bigrams(self, pinyin: str, hanzi: str) -> float:
-         candidates = self.data.bigrams_dc.get(pinyin, {})
-         frequency = candidates.get(hanzi, 0)
+        candidates = self.data.bigrams_dc.get(pinyin, {})
+        frequency = candidates.get(hanzi, 0)
 
-         return math.log1p(frequency)
+        return math.log1p(frequency)
 
-
-    def add_pinyin(self,pinyin):
+    def add_pinyin(self, pinyin: str):
         self.segmentations.append(pinyin)
 
-    def is_empty(self,pos:int):
-        return len(self.suggestions[pos]) == 0
+    def add_suggestion(
+        self,
+        hanzi: str,
+        score: float,
+        consumed: int
+    ):
+        self.suggestions.append(
+            self.Suggestion(hanzi, score, consumed)
+        )
 
-    def add_suggestion(self,hanzi,pos:int):
-        self.suggestions[pos].append(hanzi)
-
-    def add_frequency(self,freq,pos:int):
-        self.frequencies[pos].append(round(math.log1p(freq),3))
-
-    def pop_hanzi(self,id:int):
-        if self.is_empty(id) == False:
-            self.suggestions[id].pop()
-
-    def add_hanzi(self,hanzi,id:int):
-        self.suggestions[id].append(hanzi)
-
-    def syllables_counter(self):
+    def syllables_counter(self) -> int:
         return len(self.segmentations)
-
 
     def segmentor(self, text: str):
         """Split continuous Pinyin into syllables."""
@@ -53,94 +48,91 @@ class PinyinEngine:
         self.segmentations.clear()
 
         dc = self.data.characters_dc
-        size=len(text)
-        i=0
-        max_pinyin_size=6
-        pinyin=""
+        size = len(text)
+        i = 0
+        max_pinyin_size = 6
 
         while i < size:
-            inc=1
-            valid=False
-            key=text[i]
+            inc = 1
+            valid = False
+            pinyin = ""
+            key = text[i]
 
-            for j in range(1,max_pinyin_size + 1):
+            for j in range(1, max_pinyin_size + 1):
                 if key in dc:
-                    inc=len(key)
-                    pinyin=key
-                    valid=True
+                    inc = len(key)
+                    pinyin = key
+                    valid = True
 
                 if i + j == size:
                     break
 
-                key += text[i+j]
+                key += text[i + j]
 
             if valid:
                 self.add_pinyin(pinyin)
+
             i += inc
 
-    def search_word(self, text: str):
-        dc = self.data.words_dc
+    def search_word(self, text: str) -> bool:
+        words = self.data.words_dc.get(text, [])
 
-        if text in dc:
-            self.suggestions.extend(dc[text])
-            return True
+        if not words:
+            return False
 
-        return False
+        for hanzi in words:
+            self.add_suggestion(
+                hanzi=hanzi,
+                score=0.0,
+                consumed=self.syllables_counter()
+            )
+
+        return True
 
     def one_syllable(self):
+        dc = self.data.characters_dc
+        key = self.segmentations[0]
 
-        dc=self.data.characters_dc
-        key=self.segmentations[0]
+        characters = dc.get(key, [])
 
-        if key in dc:
-            values=dc[key]
-            size = len(values)
-            for id in range(self.MAX_SGT):
-                if id < size:
-                    self.add_suggestion(values[id],id)
+        for hanzi in characters:
+            self.add_suggestion(
+                hanzi=hanzi,
+                score=0.0,
+                consumed=1
+            )
 
+    def two_syllables(self, text: str | None = None):
+        dc = self.data.bigrams_dc
 
-    def two_syllables(self,text=None):
+        bigram = (
+            "".join(self.segmentations)
+            if text is None else text
+        )
 
-        dc=self.data.bigrams_dc
-        seg=self.segmentations
+        candidates = dc.get(bigram, {})
 
-        bigram="".join(seg) if text == None else text
-        freq=[[] for _ in range(self.MAX_SGT)]
-
-        if bigram in dc:
-            keys = list(dc[bigram].keys())
-            values = list(dc[bigram].values())
-            size = len(keys)
-            for id in range(self.MAX_SGT):
-                if id < size:
-                    self.add_suggestion(keys[id],id)
-                    self.add_frequency(values[id],id)
-
-        return freq
+        for hanzi, frequency in candidates.items():
+            self.add_suggestion(
+                hanzi=hanzi,
+                score=math.log1p(frequency),
+                consumed=2
+            )
 
     def more_syllables(self):
-
-        seg=self.segmentations
-        size=len(seg)
-
-        bigram = "".join(map(str, seg[:2]))
-        del seg[:2]
-
+        """
+        Temporary partial-conversion fallback.
+        Replace with your own algorithm.
+        """
+        bigram = "".join(self.segmentations[:2])
         self.two_syllables(bigram)
 
-        print(self.frequencies)
-
-
     def suggestor(self):
-
-        count=self.syllables_counter()
-
-        if count == 0:
-            return
+        count = self.syllables_counter()
 
         match count:
-
+            case 0:
+                return
             case 1:
                 self.one_syllable()
             case 2:
@@ -148,57 +140,30 @@ class PinyinEngine:
             case _:
                 self.more_syllables()
 
-    def check(self,text):
+        self.suggestions.sort(
+            key=lambda suggestion: suggestion.score,
+            reverse=True
+        )
 
+        self.suggestions = self.suggestions[:self.MAX_SUGGESTIONS]
+
+    def check(self, text: str):
         String.type_checker(text)
         text = String.apply_format(text)
+        self.suggestions.clear()
 
         self.segmentor(text)
         self.suggestor()
 
     def print_segmentation(self):
-
-        sgt = self.segmentations
-
-        length = len(sgt)
-        print("\n > Segmentation: [ ",end="")
-
-        for i in range(length):
-            end = "" if i == length-1 else ", "
-
-            print(f"\"{sgt[i]}\"",end=end)
-        print(" ]\n")
-
+        print(f"\n > Segmentation: {self.segmentations}")
 
     def print_suggestions(self):
-        sgs = self.suggestions
+        print("\n > Suggestions:\n")
 
-        if not isinstance(sgs,list):
-            return
-
-        length = len(sgs)
-        print("\n > Suggestions: \n")
-
-        for i in range(length):
-            if len(sgs[i]) > 0:
-                print(f"\t#{i+1}. {sgs[i]}")
-
-
-        return
-
-        """keys = list(dc_bigrams[key].keys())
-        frequencies = list(dc_bigrams[key].values())
-
-        for s in range(self.MAX_SGT):
-
-            pos=s
-            #print(f"text{s}",bigram)
-
-            if frequencies[s] > last_frequencies[s]:
-                self.pop_hanzi(pos)
-                self.add_hanzi(sg[pn_1],pos)
-                self.add_hanzi(sg[pn_2],pos)
-            else:
-                self.add_hanzi(sg[pn_2],pos)
-
-            last_frequencies[s]=frequencies[s]"""
+        for i, suggestion in enumerate(self.suggestions, start=1):
+            print(
+                f"\t#{i}. {suggestion.hanzi} "
+                f"(score={suggestion.score:.3f}, "
+                f"consumed={suggestion.consumed})"
+            )
