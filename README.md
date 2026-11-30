@@ -8,7 +8,7 @@ Linux-Hantype integrates with IBus and uses local dictionaries for Pinyin conver
 
 ## Demo
 
-![Linux-Hantype demonstration](.github/demo.mp4)
+![Linux-Hantype demonstration](.github/demo.gif)
 
 | You type | First candidate |
 |---|---|
