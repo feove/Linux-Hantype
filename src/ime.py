@@ -285,7 +285,7 @@ class Ime:
             "previous_engine": previous or state.get("previous_engine"),
             "started_ibus": started or bool(state.get("started_ibus")),
         })
-        self.out("Hantype is on. Type Pinyin; Space or a number key picks a candidate.")
+        self.out("Hantype is on.")
         if session["desktop"] == "gnome":
             self.out("On GNOME, switching input sources (Super+Space) may change it back.")
         return 0
@@ -316,7 +316,7 @@ class Ime:
             self.ibus.run("exit")
             self.wait_for(lambda: not self.ibus.connected(), SWITCH_TIMEOUT)
             self.clear_state()
-            self.out("Hantype is off. IBus was stopped (it was started by 'ime on').")
+            self.out("Hantype is off")
             return 0
         if not target:
             raise ImeError("Hantype stays selected: IBus has no other input method to "
