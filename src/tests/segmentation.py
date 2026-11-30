@@ -1,9 +1,11 @@
-
 #!/usr/bin/env python3
+"""Segmentation regression tests for Linux-Hantype."""
 
+import random
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -11,84 +13,98 @@ from data_manager import Data
 from pn_engine import PinyinEngine
 import sources
 
+CASES = [
+    ("", []), ("a", ["a"]), ("ni", ["ni"]),
+    ("hao", ["hao"]), ("ma", ["ma"]),
+    ("zhong", ["zhong"]), ("zhuang", ["zhuang"]),
+    ("nihao", ["ni", "hao"]),
+    ("zhongguo", ["zhong", "guo"]),
+    ("xuesheng", ["xue", "sheng"]),
+    ("zhuanghao", ["zhuang", "hao"]),
+    ("nihaoma", ["ni", "hao", "ma"]),
+    ("woaini", ["wo", "ai", "ni"]),
+    ("woxihuanni", ["wo", "xi", "huan", "ni"]),
+    ("zaoshanghao", ["zao", "shang", "hao"]),
+    ("laoshinihao", ["lao", "shi", "ni", "hao"]),
+    ("woshizhongguoren", ["wo", "shi", "zhong", "guo", "ren"]),
+    ("xian", ["xian"]),
+]
 
-class TestPinyinSegmentation(unittest.TestCase):
-
+class TestRealDictionarySegmentation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         data = Data()
         data.fill_dictionnaries(sources.pathes)
-        cls.pinyin_engine = PinyinEngine(data)
+        cls.engine = PinyinEngine(data)
 
-    def check_segmentation(self, text: str, expected: list[str]):
-        self.pinyin_engine.segmentor(text)
+    def test_known_examples(self):
+        for raw, expected in CASES:
+            with self.subTest(text=raw):
+                self.engine.segmentor(raw)
+                self.assertEqual(self.engine.segmentations, expected)
+                self.assertEqual(self.engine.unparsed, "")
 
-        self.assertEqual(
-            self.pinyin_engine.segmentations,
-            expected,
-            f"Segmentation failed for {text!r}"
-        )
+    def test_invalid_characters_are_preserved(self):
+        for raw in ("123", "###", "ni#hao", "ni hao", "ni9hao", "🙂"):
+            with self.subTest(text=raw):
+                self.engine.segmentor(raw)
+                self.assertEqual(
+                    sum(map(len, self.engine.segmentations)) + len(self.engine.unparsed),
+                    len(raw),
+                )
+                if raw == "123":
+                    self.assertEqual(self.engine.segmentations, [])
+                    self.assertEqual(self.engine.unparsed, "123")
 
-    def test_single_letter(self):
-        self.check_segmentation("a", ["a"])
+    def test_state_cleared_every_time(self):
+        for raw, expected in (
+            ("nihaoma", ["ni", "hao", "ma"]),
+            ("", []), ("123", []),
+            ("zhongguo", ["zhong", "guo"]), ("", []),
+        ):
+            with self.subTest(text=raw):
+                self.engine.segmentor(raw)
+                self.assertEqual(self.engine.segmentations, expected)
 
-    def test_single_syllable(self):
-        self.check_segmentation("ni", ["ni"])
+    def test_fuzz_conservation(self):
+        rng = random.Random(20261130)
+        alphabet = "abcdefghijklmnopqrstuvwxyz123_-"
+        for _ in range(250):
+            raw = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 30)))
+            self.engine.segmentor(raw)
+            self.assertEqual(
+                sum(map(len, self.engine.segmentations)) + len(self.engine.unparsed),
+                len(raw),
+            )
+            for segment in self.engine.segmentations:
+                self.assertIn(segment, self.engine.data.characters_dc)
 
-    def test_six_letter_syllable(self):
-        self.check_segmentation("zhuang", ["zhuang"])
+class TestSyntheticSegmentation(unittest.TestCase):
+    def setUp(self):
+        self.engine = PinyinEngine(SimpleNamespace(
+            characters_dc={k: ["字"] for k in ("a", "ab", "abc", "b", "c", "ni", "hao", "ma")},
+            bigrams_dc={},
+            words_dc={},
+        ))
 
-    def test_nihao(self):
-        self.check_segmentation("nihao", ["ni", "hao"])
+    def test_prefers_longest_valid_syllable(self):
+        self.engine.segmentor("abc")
+        self.assertEqual(self.engine.segmentations, ["abc"])
+        self.assertEqual(self.engine.unparsed, "")
 
-    def test_zhongguo(self):
-        self.check_segmentation("zhongguo", ["zhong", "guo"])
+    def test_preserves_incomplete_suffix(self):
+        self.engine.segmentor("nih")
+        self.assertEqual(self.engine.segmentations, ["ni"])
+        self.assertEqual(self.engine.unparsed, "h")
 
-    def test_xuesheng(self):
-        self.check_segmentation("xuesheng", ["xue", "sheng"])
+    def test_no_ignored_invalid_characters(self):
+        self.engine.segmentor("ni!hao")
+        self.assertEqual(self.engine.segmentations, ["ni", "hao"])
+        self.assertEqual(self.engine.unparsed, "!")
 
-    def test_zhuanghao(self):
-        self.check_segmentation("zhuanghao", ["zhuang", "hao"])
-
-    def test_nihaoma(self):
-        self.check_segmentation("nihaoma", ["ni", "hao", "ma"])
-
-    def test_woaini(self):
-        self.check_segmentation("woaini", ["wo", "ai", "ni"])
-
-    def test_woxihuanni(self):
-        self.check_segmentation(
-            "woxihuanni",
-            ["wo", "xi", "huan", "ni"]
-        )
-
-    def test_zaoshanghao(self):
-        self.check_segmentation(
-            "zaoshanghao",
-            ["zao", "shang", "hao"]
-        )
-
-
-
-    def test_ambiguous_segmentation(self):
-        self.check_segmentation("xian", ["xian"])
-
-
-    def test_empty_input(self):
-        self.check_segmentation("", [])
-
-    def test_invalid_input(self):
-
-        self.check_segmentation("123", [])
-
-    def test_segmentation_reset(self):
-        self.check_segmentation("nihaoma", ["ni", "hao", "ma"])
-        self.check_segmentation("zhongguo", ["zhong", "guo"])
-
-    def test_reset_after_empty_input(self):
-        self.check_segmentation("nihao", ["ni", "hao"])
-        self.check_segmentation("", [])
-
+    def test_rejects_non_string(self):
+        with self.assertRaises(TypeError):
+            self.engine.segmentor(None)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
