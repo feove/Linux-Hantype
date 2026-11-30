@@ -3,7 +3,7 @@
 ## Quick start
 
 ```bash
-git clone <repository>
+git clone https://github.com/feove/Linux-Hantype.git
 cd Linux-Hantype
 ./install.sh
 ```
@@ -14,6 +14,7 @@ Then:
 ime on       # start typing Chinese with Linux-Hantype
 ime off      # back to your normal keyboard
 ime status   # is it on?
+ime update   # get the latest version
 ```
 
 You never need to run `ibus` commands yourself.
@@ -105,7 +106,7 @@ installer checks for them and offers to install what is missing:
 
 | Desktop | Status | Notes |
 | --- | --- | --- |
-| Hyprland (Wayland) | IME itself is tested on Arch/ML4W. The new installer and `ime` were tested only in a simulated environment, so please verify. | `ime on` starts IBus itself when needed. If your config already starts IBus (`exec-once = ibus start --type wayland`), that is fine. |
+| Hyprland (Wayland) | Tested by the author on Arch Linux / ML4W OS (IBus 1.5.34): typing, `install.sh`, `uninstall.sh`, `ime on/off/status`. `ime update` is covered by automated tests only so far. | `ime on` starts IBus itself when needed. If your config already starts IBus (`exec-once = ibus start --type wayland`), that is fine. |
 | GNOME | Not tested | GNOME starts IBus itself; `ime on` only switches engines. Switching input sources with Super+Space may switch it back. To add it permanently, use Settings → Keyboard → Input Sources → Chinese → Linux-Hantype. |
 | KDE Plasma (Wayland) | Not tested | Choose **IBus Wayland** in System Settings → Keyboard → Virtual Keyboard, then use `ime on`. |
 | Debian/Ubuntu, Fedora | Not tested on a desktop | Package detection and commands are covered by automated tests. |
@@ -113,15 +114,60 @@ installer checks for them and offers to install what is missing:
 ## Updating
 
 ```bash
-git pull
-./install.sh
+ime update           # asks before installing anything
+ime update --check   # only check, install nothing
 ```
 
-The installer updates the existing installation in place, and never creates a second copy.
+`ime update` updates the installed copy from the `main` branch of
+https://github.com/feove/Linux-Hantype. It needs an internet connection; Git is not
+needed, and your cloned source folder is never touched. Step by step:
+
+1. It reads the installed version (a Git commit) from `install-manifest.json`.
+   Installations made before version tracking show "unknown" and are offered the update.
+2. It asks the GitHub API for the latest commit on `main` and stops if you are up to date.
+3. After you answer `y`, it downloads the source archive of exactly that commit over HTTPS
+   into `~/.local/state/linux-hantype/`.
+4. It reads only the application files from the archive (`packaging/files.json` lists
+   them) and refuses archives with absolute paths, `..`, links or special files. Python files
+   must compile, changed dictionaries must be valid JSON, and the IBus engine name must be
+   unchanged.
+5. It runs the new engine's self-check before touching the installation.
+6. It backs up the files that change, replaces them, and runs the self-check again in the
+   installed copy.
+7. If anything fails, or the update is interrupted, the backup is restored. If the computer
+   stops mid-update, the next `ime update` finishes restoring first.
+
+Unchanged dictionaries are not rewritten. Files you edited after installation are never
+overwritten: the update stops and lists them. Downloaded scripts such as `install.sh` are
+never run. Only the new engine's `--check` and `ime help` are executed, as part of
+verification.
+
+If the update changes the IBus registration file, which is rare, `ime update` shows the exact
+`sudo` command and asks first. Your `ime` command, settings and PATH stay as they are.
+
+After an update, only Linux-Hantype's own engine process is restarted, and Hantype is
+switched back on if it was on. The IBus daemon keeps running, and no reboot is needed.
+
+If you installed from a clone with your own unpushed changes, `ime update` replaces them
+with the version on `main`; the confirmation prompt shows both commits first.
+
+You can also update from a clone with `git pull` followed by `./install.sh`. The installer
+updates the existing installation in place, and never creates a second copy.
 If you installed with the earlier version, which used `~/.local/share/linux-hantype`, the files
 move to the new location and the old copy is removed. If you edited an installed file, such as
 a dictionary, the installer stops and lists the file instead of overwriting it. Back the file
 up, then run `./install.sh --force`.
+
+## Candidate popup
+
+The candidate popup is IBus's own window, so fonts, colours, spacing and the theme come from
+IBus and your desktop. Linux-Hantype provides the candidates (numbered 1-3) and shows the
+segmented Pinyin above them, for example `lao'shi'ni'hao`, so that long inputs and partial
+selections are easy to follow.
+
+To change the popup's font size or orientation, use IBus's own preferences (`ibus-setup` →
+General → "Use custom font" and "Candidates orientation"). These are your personal IBus
+settings; Linux-Hantype never changes them.
 
 ## Uninstalling
 
@@ -159,6 +205,17 @@ folders listed there.
 The message ends with the last lines of IBus's own log. Make sure you run `ime on` from a
 terminal inside your desktop session.
 
+**`ime update` cannot reach GitHub, or reports an HTTP or rate-limit error**
+
+Check the internet connection and try again later. GitHub allows a limited number of
+anonymous API requests per hour from one network address. A failed check or download never
+changes the installation.
+
+**`ime update` says files were edited locally**
+
+Move your edited copies (listed in the message) somewhere else, or undo the edits, then run
+`ime update` again.
+
 **Nothing happens when typing**
 
 If Fcitx5 is running, it may be handling the keyboard. `ime` tells you, but leaves Fcitx5
@@ -169,13 +226,13 @@ alone.
 ```bash
 /usr/bin/python3 src/ibus_engine/engine.py          # manual debug engine "hantype-test"
 /usr/bin/python3 src/ibus_engine/engine.py --check  # bindings + dictionaries self-check
-python3 -m unittest discover -s tests -v            # packaging, ime and start-up tests
+python3 -m unittest discover -s tests -v            # packaging, ime, update and engine tests
 python3 src/tests/segmentation.py                   # backend tests (need data/json/)
 python3 src/tests/suggestions.py
 ```
 
-These tests use temporary folders, a simulated `ibus` and a mocked `sudo`. They never touch
-your desktop, IBus, `/usr` or your shell files.
+These tests use temporary folders, a simulated `ibus`, a mocked `sudo` and fake GitHub
+responses. They never touch your desktop, IBus, `/usr`, your shell files or the network.
 
 `./install.sh --help` lists the options: `--dest`, `--python`, `--no-sudo`, `--force`,
 `--skip-checks`, `--bin-dir` and `--component-dir`.
