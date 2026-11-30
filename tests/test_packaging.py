@@ -13,6 +13,7 @@ import ast
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -215,15 +216,17 @@ class TestEnvironmentHelpers(unittest.TestCase):
     def test_documents_dir_and_default_location(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"HOME": tmp, "XDG_CONFIG_HOME": f"{tmp}/cfg"}
-            self.assertEqual(hc.default_install_dir(env), Path(tmp, "Documents", "Linux-Hantype"))
+            self.assertEqual(hc.default_install_dir(env),
+                             Path(tmp, ".local", "share", "linux-hantype"))
+            self.assertEqual(hc.default_install_dir(dict(env, XDG_DATA_HOME=f"{tmp}/d")),
+                             Path(tmp, "d", "linux-hantype"))
+            self.assertEqual(hc.legacy_install_dirs(env)[-1], Path(tmp, "Documents", "Linux-Hantype"))
             Path(tmp, "cfg").mkdir()
             Path(tmp, "cfg", "user-dirs.dirs").write_text(
                 'XDG_DOCUMENTS_DIR="$HOME/文档"\n', encoding="utf-8")
-            self.assertEqual(hc.default_install_dir(env), Path(tmp, "文档", "Linux-Hantype"))
+            self.assertEqual(hc.legacy_install_dirs(env)[-1], Path(tmp, "文档", "Linux-Hantype"))
             Path(tmp, "cfg", "user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/"\n')
             self.assertEqual(hc.documents_dir(env), Path(tmp, "Documents"))
-        self.assertEqual(hc.alternative_install_dir({"HOME": "/h"}),
-                         Path("/h/.local/share/linux-hantype"))
         self.assertEqual(hc.state_dir({"HOME": "/h", "XDG_STATE_HOME": "rel"}),
                          Path("/h/.local/state/linux-hantype"))
 
@@ -280,8 +283,8 @@ class InstallTestCase(unittest.TestCase):
         (self.home / ".config" / "unrelated.conf").write_text("keep me\n")
         self.bin = self.home / ".local" / "bin"
         self.bin.mkdir(parents=True)
-        self.dest = self.home / "Documents" / "Linux-Hantype"
-        self.legacy = self.home / ".local" / "share" / "linux-hantype"
+        self.dest = self.home / ".local" / "share" / "linux-hantype"     # the default
+        self.legacy = self.home / "Documents" / "Linux-Hantype"          # earlier default
         self.component_dir = self.tmp / "usr-share-ibus-component"
         self.component_dir.mkdir()
         (self.component_dir / "pinyin.xml").write_text("<component><name>other</name></component>")
@@ -298,7 +301,7 @@ class InstallTestCase(unittest.TestCase):
             mock.patch.object(hc, "running_as_root", return_value=False),
             mock.patch.object(hc, "read_os_release",
                               return_value={"ID": self.family_id, "PRETTY_NAME": "Test Linux"}),
-            mock.patch.object(install, "check_dependencies", side_effect=lambda py: dict(self.deps)),
+            mock.patch.object(install, "check_dependencies", side_effect=lambda py, on_step=None: dict(self.deps)),
             mock.patch.object(install, "process_running", return_value=False),
             mock.patch.object(install.subprocess, "run",
                               side_effect=AssertionError("real subprocess.run used")),
@@ -349,8 +352,10 @@ class TestInstallUninstall(InstallTestCase):
 
         code, out = self.install()
         self.assertEqual(code, 0, out)
-        self.assertIn("Installation complete!", out)
+        self.assertIn("Installation complete.", out)
+        self.assertIn("Installed in:  ~/.local/share/linux-hantype", out)
         self.assertIn("Start:   ime on", out)
+        self.assertIn("Update:  ime update", out)
         self.assertIn("Stop:    ime off", out)
         self.assertIn("Status:  ime status", out)
         self.assertEqual(self.prompts, [])          # nothing needed permission
@@ -388,37 +393,54 @@ class TestInstallUninstall(InstallTestCase):
         self.assertFalse(self.dest.exists())
         self.assertFalse(wrapper.exists())
         self.assertFalse(self.state.exists())
-        self.assertTrue((self.home / "Documents").is_dir())     # parent kept
+        self.assertTrue((self.home / ".local" / "share").is_dir())  # parent kept
         self.assertTrue((self.component_dir / "pinyin.xml").is_file())
         self.assertEqual(snapshot(self.repo), repo_before)
         self.assertEqual(snapshot(self.home / ".config"), config_before)
 
         code, out = self.uninstall()
         self.assertEqual(code, 0, out)
-        self.assertIn("No Linux-Hantype installation folder found", out)
+        self.assertIn("Linux-Hantype is not installed. Nothing to remove.", out)
 
-    def test_clone_inside_documents_asks_for_a_separate_folder(self):
-        clone = self.home / "Documents" / "Linux-Hantype"
+    def test_clone_at_the_default_location_is_never_used(self):
+        clone = self.dest
         self.make_repo(clone)
         (clone / ".git").mkdir()
         before = snapshot(clone)
         with mock.patch.object(hc, "REPO_ROOT", clone):
-            code, out = self.install(answers=["n"])
-            self.assertEqual(code, 1)
-            self.assertIn("it is the source folder", out)
-            self.assertIn("Nothing was changed", out)
-            self.assertEqual(snapshot(clone), before)
-            self.assertFalse(self.legacy.exists())
-
-            code, out = self.install(answers=["y"])
-            self.assertEqual(code, 0, out)
-            self.assertTrue((self.legacy / hc.ENGINE_FILE).is_file())
-            self.assertEqual(snapshot(clone), before)
-
-            # The next update goes to the recorded location without asking.
             code, out = self.install()
-            self.assertEqual(code, 0, out)
-            self.assertEqual(self.prompts, [])
+        self.assertEqual(code, 1)
+        self.assertIn("it is the source folder", out)
+        self.assertIn("--dest", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertEqual(self.prompts, [])
+        self.assertEqual(snapshot(clone), before)
+
+    def test_custom_destination_is_kept_for_updates(self):
+        custom = self.home / "apps" / "hantype"
+        self.assertEqual(self.install("--dest", str(custom))[0], 0)
+        self.assertEqual(self.install()[0], 0)              # reinstall without --dest
+        self.assertTrue((custom / hc.ENGINE_FILE).is_file())
+        self.assertFalse(self.dest.exists())
+        self.assertIn(str(custom), hc.read_component(self.target)["exec"])
+
+    def test_xdg_data_home_is_respected(self):
+        os.environ["XDG_DATA_HOME"] = str(self.tmp / "xdg-data")
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.tmp / "xdg-data" / "linux-hantype" / hc.ENGINE_FILE).is_file())
+
+    def test_repeated_install_and_removal(self):
+        for round_ in range(3):
+            with self.subTest(round=round_):
+                code, out = self.install()
+                self.assertEqual(code, 0, out)
+                code, out = self.uninstall()
+                self.assertEqual(code, 0, out)
+                self.assertFalse(self.dest.exists())
+                self.assertFalse(self.target.exists())
+                self.assertFalse((self.bin / "ime").exists())
+        self.assertTrue((self.component_dir / "pinyin.xml").is_file())
 
     def test_unrelated_folder_at_default_location_is_never_used(self):
         self.dest.mkdir(parents=True)
@@ -434,13 +456,14 @@ class TestInstallUninstall(InstallTestCase):
         self.assertIn("inside the source folder", out)
         self.assertFalse((self.repo / "inst").exists())
 
-    def test_old_installation_is_migrated_without_duplicates(self):
+    def test_old_documents_installation_is_moved_without_duplicates(self):
         code, _ = self.install("--dest", str(self.legacy))
         self.assertEqual(code, 0)
-        (self.state / hc.STATE_RECORD).unlink()   # the old installer had no record
+        # The previous installer recorded ~/Documents/Linux-Hantype as the location;
+        # it must not be reused: the default is now ~/.local/share/linux-hantype.
         code, out = self.install()
         self.assertEqual(code, 0, out)
-        self.assertIn("Removing previous installation", out)
+        self.assertIn("Removing old copy", out)
         self.assertFalse(self.legacy.exists())
         self.assertTrue((self.dest / hc.ENGINE_FILE).is_file())
         self.assertIn(str(self.dest), hc.read_component(self.target)["exec"])
@@ -500,7 +523,8 @@ class TestInstallUninstall(InstallTestCase):
         self.assertIn("verification failed", out)
         self.assertIn("missing gi", out)
         self.assertNotIn("Installation complete", out)
-        self.assertNotRegex(out, r"\[\+\] Verifying")
+        self.assertNotRegex(out, r"\+ Verifying installation")
+        self.assertRegex(out, r"x Verifying installation")
         self.assertIn("partly installed", out)
 
 
@@ -572,7 +596,7 @@ class TestPrivilegedComponent(InstallTestCase):
         self.fake_run = fake_sudo_install
         code, out = self.install(answers=["y"])
         self.assertEqual(code, 0, out)
-        self.assertIn("Installation complete!", out)
+        self.assertIn("Installation complete.", out)
         self.assertEqual(len(recorder.sudo_calls()), 1)
 
     def test_declined_rolls_back_fresh_install(self):
@@ -595,11 +619,20 @@ class TestPrivilegedComponent(InstallTestCase):
     def test_uninstall_component_sudo(self):
         shutil.copy(REPO / hc.TEMPLATE_FILE, self.target)
         with mock.patch("sys.stdout", io.StringIO()):
-            run = mock.Mock(return_value=SimpleNamespace(returncode=0))
+            def sudo_rm(argv):
+                Path(argv[-1]).unlink()
+                return SimpleNamespace(returncode=0)
+            run = mock.Mock(side_effect=sudo_rm)
             status = uninstall.remove_component(self.target, allow_sudo=True, interactive=True,
                                                 run=run, input_fn=lambda _: "yes")
             self.assertEqual(status, "removed")
             run.assert_called_once_with(["sudo", "rm", "-f", "--", str(self.target)])
+            # A sudo that reports success but removes nothing is a failure.
+            shutil.copy(REPO / hc.TEMPLATE_FILE, self.target)
+            status = uninstall.remove_component(
+                self.target, allow_sudo=True, interactive=True, input_fn=lambda _: "y",
+                run=mock.Mock(return_value=SimpleNamespace(returncode=0)))
+            self.assertEqual(status, "failed")
             run = mock.Mock()
             status = uninstall.remove_component(self.target, allow_sudo=True, interactive=True,
                                                 run=run, input_fn=lambda _: "n")
@@ -643,7 +676,7 @@ class TestImeCommandAndPath(InstallTestCase):
         code, out = self.install(answers=["n"])
         self.assertEqual(code, 0, out)
         self.assertEqual(real_rc.read_text(), original)
-        self.assertIn(f"Start:   {self.bin / 'ime'} on", out)
+        self.assertIn("Start:   ~/.local/bin/ime on", out)
 
         code, out = self.install(answers=["y"])
         self.assertEqual(code, 0, out)
@@ -656,6 +689,119 @@ class TestImeCommandAndPath(InstallTestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(rc.is_symlink())
         self.assertEqual(real_rc.read_text(), original)
+
+
+class TestOutputPrivacy(InstallTestCase):
+    def test_home_folder_is_shown_as_tilde(self):
+        self.assertEqual(hc.display_path(self.home / "Documents" / "x"), "~/Documents/x")
+        self.assertEqual(hc.display_path("/usr/share/ibus/component"), "/usr/share/ibus/component")
+        self.assertEqual(hc.display_path(str(self.home) + "2/x"), str(self.home) + "2/x")
+        os.environ["PATH"] = "/usr/bin:/bin"
+        with mock.patch.object(hc, "dir_writable", return_value=False):
+            code, out = self.install(answers=["n"])
+        self.assertIn("sudo install -m 0644 ~/.local/share/linux-hantype/ibus/linux-hantype.xml",
+                      out)
+        self.assertNotIn(str(self.home), out)
+
+
+class TtyOut(io.StringIO):
+    encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+
+class TestProgressOutput(InstallTestCase):
+    """What a user sees in a terminal (redraws included)."""
+
+    def run_tty(self, module, *extra, answers=(), **kwargs):
+        out = TtyOut()
+        ui = install.termui.Display(out, environ={"TERM": "xterm", "NO_COLOR": "1"})
+        answers = list(answers)
+        argv = ["--component-dir", str(self.component_dir), *extra]
+        if module is install:
+            argv += ["--python", "/usr/bin/python3"]
+            code = install.main(argv, input_fn=lambda q: (out.write(q), answers.pop(0))[1]
+                                if answers else "n", interactive=True, run=self.fake_run,
+                                progress=ui)
+        else:
+            code = uninstall.main(argv, input_fn=lambda q: answers.pop(0) if answers else "n",
+                                  interactive=True, switch_off=None, progress=ui)
+        text = out.getvalue()
+        return code, text, [line.split("\r\033[K")[-1] for line in text.split("\n")]
+
+    def test_installer_stages_and_live_progress(self):
+        # A large dictionary makes the copy take several progress updates.
+        (self.repo / "data/json/bigrams.json").write_text(
+            json.dumps({f"k{i}": i for i in range(300000)}))
+        with mock.patch.object(install.termui.time, "monotonic",
+                               side_effect=lambda c=iter(range(10**7)): next(c)):
+            code, text, screen = self.run_tty(install)
+        self.assertEqual(code, 0, text)
+        titles = ["Checking environment", "Checking dependencies", "Installing packages",
+                  "Installing application", "Registering IBus", "Installing CLI",
+                  "Verifying installation"]
+        finished = [line for line in screen if line.startswith("  ✓ ")]
+        self.assertEqual([line[4:].split("[")[0].strip() for line in finished], titles)
+        for line in finished:
+            self.assertIn("[████████████████████] 100%", line) if "████████████████████" in line \
+                else self.assertIn("100%", line)
+        frames = [f for f in re.split(r"\r\033\[K|\n", text) if "Installing application" in f]
+        percents = [int(re.search(r"(\d+)%", f).group(1)) for f in frames]
+        self.assertTrue([p for p in percents if 0 < p < 100], percents)  # shown while copying
+        self.assertEqual(percents, sorted(percents))
+        self.assertIn("Installation complete.", text)
+
+    def test_package_manager_output_and_prompt_stay_visible(self):
+        self.deps.update({"python-ibus": False})
+        out_holder = {}
+
+        def package_manager(argv, **kwargs):
+            if argv[0] == "sudo" and argv[1] == "dnf":
+                out_holder["out"].write("dnf: resolving dependencies...\n")
+                self.deps.update(ALL_DEPS)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        self.fake_run = package_manager
+        out = TtyOut()
+        out_holder["out"] = out
+        ui = install.termui.Display(out, environ={"TERM": "xterm", "NO_COLOR": "1"})
+        code = install.main(["--component-dir", str(self.component_dir), "--python",
+                             "/usr/bin/python3"], input_fn=lambda q: (out.write(q + "y\n"), "y")[1],   # echoed like a terminal
+                            interactive=True, run=package_manager, progress=ui)
+        self.assertEqual(code, 0, out.getvalue())
+        screen = [line.split("\r\033[K")[-1] for line in out.getvalue().split("\n")]
+        self.assertIn("      Command:  sudo dnf install python3-gobject ibus-libs", screen)
+        self.assertIn("      Install them now with this command? [y/N] y", screen)
+        self.assertIn("dnf: resolving dependencies...", screen)          # on its own line
+
+    def test_failure_is_shown_clearly(self):
+        self.fake_run.results["check"] = 1
+        code, text, screen = self.run_tty(install)
+        self.assertEqual(code, 1)
+        failed = [line for line in screen if line.startswith("  ✗ ")]
+        self.assertEqual(len(failed), 1)
+        self.assertIn("Verifying installation", failed[0])
+        self.assertIn("verification failed", failed[0])
+        self.assertIn("Installation failed:", text)
+        self.assertNotIn("Installation complete", text)
+
+    def test_uninstaller_stages(self):
+        self.assertEqual(self.install()[0], 0)
+        code, text, screen = self.run_tty(uninstall)
+        self.assertEqual(code, 0, text)
+        finished = [line[4:].split("[")[0].strip() for line in screen
+                    if line.startswith(("  ✓ ", "  – "))]
+        self.assertEqual(finished, ["Finding installation", "Switching Hantype off",
+                                    "Removing IBus entry", "Removing CLI",
+                                    "Removing application", "Cleaning up", "Verifying removal"])
+        self.assertIn("nothing left", "\n".join(screen))
+        self.assertIn("Linux-Hantype was removed.", text)
+
+    def test_uninstaller_when_nothing_is_installed(self):
+        code, text, screen = self.run_tty(uninstall)
+        self.assertEqual(code, 0)
+        self.assertIn("nothing found", "\n".join(screen))
+        self.assertIn("Linux-Hantype is not installed. Nothing to remove.", text)
 
 
 class TestUninstallRobustness(InstallTestCase):
@@ -732,26 +878,11 @@ class TestUninstallRobustness(InstallTestCase):
         self.assertFalse(custom.exists())
         self.assertTrue((self.home / "Apps").is_dir())
 
-
-class TestProgress(unittest.TestCase):
-    def test_tty_line_is_rewritten_and_ascii_fallback(self):
-        class Tty(io.StringIO):
-            encoding = "utf-8"
-
-            def isatty(self):
-                return True
-        stream = Tty()
-        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
-            progress = install.Progress(stream)
-            progress.begin("Checking")
-            progress.end("ok", "fine")
-        self.assertEqual(stream.getvalue(), "  [ ] Checking\r\033[K  [✓] Checking"
-                         + " " * (install.STEP_WIDTH - 8) + " fine\n")
-        plain = io.StringIO()
-        progress = install.Progress(plain)
-        progress.begin("Step")
-        progress.end("fail", "broken")
-        self.assertIn("[x] Step", plain.getvalue())
+    def test_not_installed_is_a_clear_non_fatal_message(self):
+        code, out = self.uninstall()
+        self.assertEqual(code, 0)
+        self.assertIn("Linux-Hantype is not installed. Nothing to remove.", out)
+        self.assertNotIn("Removing", out)
 
 
 if __name__ == "__main__":

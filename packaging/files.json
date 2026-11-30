@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "code": [
+    "src/data_manager.py",
+    "src/pn_engine.py",
+    "src/sources.py",
+    "src/ibus_engine/engine.py",
+    "src/ime.py",
+    "src/updater.py",
+    "src/termui.py"
+  ],
+  "data": [
+    "data/json/characters.json",
+    "data/json/bigrams.json",
+    "data/json/words.json"
+  ],
+  "executable": [
+    "src/ibus_engine/engine.py",
+    "src/ime.py"
+  ],
+  "component_template": "packaging/ibus/hantype.xml"
+}

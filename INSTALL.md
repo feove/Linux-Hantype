@@ -14,7 +14,7 @@ Then:
 ime on       # start typing Chinese with Linux-Hantype
 ime off      # back to your normal keyboard
 ime status   # is it on?
-ime update   # get the latest version
+ime update   # get the latest version (ime upgrade does the same)
 ```
 
 You never need to run `ibus` commands yourself.
@@ -22,21 +22,27 @@ You never need to run `ibus` commands yourself.
 ## What the installer does
 
 ```text
-Linux-Hantype
+Linux-Hantype Installer
 
-  [✓] Checking Linux environment     Arch Linux · hyprland (wayland)
-  [✓] Checking dependencies          all present
-  [✓] Installing required packages   nothing to install
-  [✓] Installing Linux-Hantype       /home/you/Documents/Linux-Hantype
-  [✓] Registering IBus engine        /usr/share/ibus/component/linux-hantype.xml
-  [✓] Installing ime command         /home/you/.local/bin/ime
-  [✓] Verifying installation         engine self-check passed
+  ✓ Checking environment       [████████████████████] 100%  Arch Linux, Hyprland
+  ✓ Checking dependencies      [████████████████████] 100%  all found
+  ✓ Installing packages        [████████████████████] 100%  none needed
+  ✓ Installing application     [████████████████████] 100%  11 files, 68 MB
+  ✓ Registering IBus           [████████████████████] 100%  registered
+  ✓ Installing CLI             [████████████████████] 100%  ~/.local/bin/ime
+  ✓ Verifying installation     [████████████████████] 100%  self-check passed
 
-Installation complete!
+Installation complete.
+
+  Installed in:  ~/.local/share/linux-hantype
 ```
 
-Each mark stands for a stage that really finished. A failed stage shows `✗` with the reason
-and a way to recover, and **Installation complete!** is printed only when everything worked.
+The bars show real work: checks finished, bytes copied. Work of unknown length, such as the
+engine self-check, shows a spinner instead of an invented percentage. A failed stage shows `✗`
+with the reason and a way to recover, and **Installation complete.** is printed only when
+everything worked. Prompts and the package manager's own output appear on their own lines. In
+a pipe or log file only the final line of each stage is printed. Colour is off when `NO_COLOR`
+is set, and plain ASCII is used when the terminal is not UTF-8.
 
 The installer asks first, and shows the exact command, before anything that changes your
 system:
@@ -46,7 +52,6 @@ system:
 | Install missing packages? | Something is missing | Arch: `sudo pacman -S --needed …` · Debian/Ubuntu/Mint: `sudo apt install …` · Fedora: `sudo dnf install …` |
 | Register the engine with IBus? | First install, or after the engine moved | `sudo install -m 0644 … /usr/share/ibus/component/linux-hantype.xml`. This is the only folder IBus searches; there is no per-user alternative. |
 | Add `~/.local/bin` to your PATH? | Only if it is not already in your PATH | Appends a marked block to `~/.bashrc` or `~/.zshrc`, or creates `~/.config/fish/conf.d/linux-hantype.fish` |
-| Install somewhere else? | The default folder is your clone or an unrelated folder | Uses `~/.local/share/linux-hantype` instead |
 
 Answering `n` (or just pressing Enter) is always safe. If the first install stops before the
 IBus step, everything it created in that run is undone.
@@ -62,15 +67,16 @@ It **never**:
 
 | What | Where |
 | --- | --- |
-| Engine, `ime` program, dictionaries | `~/Documents/Linux-Hantype/` (your Documents folder, even if it has a translated name). Change the folder with `./install.sh --dest DIR`. |
+| Engine, `ime` program, dictionaries | `~/.local/share/linux-hantype/` (`$XDG_DATA_HOME/linux-hantype` if that is set). Change the folder with `./install.sh --dest DIR`; later runs and `ime update` keep using it. |
 | `ime` launcher | `~/.local/bin/ime` |
 | IBus registration | `/usr/share/ibus/component/linux-hantype.xml` |
 | Where it is installed, and `ime` state and log | `~/.local/state/linux-hantype/` |
 
 Every installed file is listed in `install-manifest.json` inside the install folder. The
-installer never writes into the folder you cloned. It also refuses any folder it did not
-create. If you cloned into `~/Documents/Linux-Hantype`, it offers `~/.local/share/linux-hantype`
-instead.
+installer never writes into the folder you cloned, and refuses any folder it did not create.
+An installation that an earlier version made in `~/Documents/Linux-Hantype` is moved to the
+new location the next time you run `./install.sh`. It is recognised by its manifest only, so a
+clone in that folder is never touched.
 
 ## Dependencies
 
@@ -114,7 +120,7 @@ installer checks for them and offers to install what is missing:
 ## Updating
 
 ```bash
-ime update           # asks before installing anything
+ime update           # asks before installing anything (ime upgrade is the same)
 ime update --check   # only check, install nothing
 ```
 
@@ -175,11 +181,32 @@ settings; Linux-Hantype never changes them.
 ./uninstall.sh
 ```
 
+Run it from your cloned source folder. It shows the same kind of progress bars:
+
+```text
+Linux-Hantype Uninstaller
+
+  ✓ Finding installation       [████████████████████] 100%  ~/.local/share/linux-hantype
+  ✓ Switching Hantype off      [████████████████████] 100%  was not active
+  ✓ Removing IBus entry        [████████████████████] 100%  removed
+  ✓ Removing CLI               [████████████████████] 100%  ime, PATH line in .bashrc
+  ✓ Removing application       [████████████████████] 100%  11 files removed
+  ✓ Cleaning up                [████████████████████] 100%  done
+  ✓ Verifying removal          [████████████████████] 100%  nothing left
+
+Linux-Hantype was removed.
+```
+
 The uninstaller:
-- switches away from Linux-Hantype
+- finds the installation wherever it is, including a custom `--dest` folder
+- switches away from Linux-Hantype; the IBus daemon keeps running
 - removes the IBus registration, asking first because this needs `sudo`
 - removes the `ime` launcher and the PATH lines the installer added
 - removes the installed files and its own state files
+- checks that nothing it owns is left
+
+If Linux-Hantype is not installed, it says "Linux-Hantype is not installed. Nothing to
+remove." and exits normally.
 
 Files you modified are kept unless you pass `--remove-modified`. It works even if Python's XML
 parser is broken or the installation is only partly present, and you can run it again safely.

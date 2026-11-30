@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""ime - turn Linux-Hantype on and off.
+"""ime - turn Linux-Hantype on and off, and update it.
 
     ime on       start IBus if needed and switch to Hantype
     ime off      switch back to the previous input method
     ime status   show whether Hantype is active
+    ime update   update the installed copy from GitHub (see updater.py)
+    ime upgrade  same as ime update
 
 Standard library only. Talks to IBus through the `ibus` command with English
 messages forced, and decides success from real checks (can IBus be reached,
@@ -33,11 +35,14 @@ CONNECT_TIMEOUT = 15.0       # seconds to wait for a starting/restarting daemon
 SWITCH_TIMEOUT = 5.0
 POLL_INTERVAL = 0.25
 
-USAGE = """usage: ime on | off | status
+USAGE = """usage: ime on | off | status | update [--check] | upgrade
 
-  ime on       start Linux-Hantype (starts IBus if needed)
-  ime off      stop Linux-Hantype and return to your previous input method
-  ime status   show whether Linux-Hantype is active
+  ime on              start Linux-Hantype (starts IBus if needed)
+  ime off             stop Linux-Hantype and return to your previous input method
+  ime status          show whether Linux-Hantype is active
+  ime update          update Linux-Hantype from GitHub main (asks first)
+  ime update --check  only check whether an update is available
+  ime upgrade         same as ime update
 """
 
 
@@ -280,7 +285,7 @@ class Ime:
             "previous_engine": previous or state.get("previous_engine"),
             "started_ibus": started or bool(state.get("started_ibus")),
         })
-        self.out("Hantype is on.")
+        self.out("Hantype is on. Type Pinyin; Space or a number key picks a candidate.")
         if session["desktop"] == "gnome":
             self.out("On GNOME, switching input sources (Super+Space) may change it back.")
         return 0
@@ -289,7 +294,7 @@ class Ime:
         state = self.load_state()
         if not self.ibus.available or not self.ibus.connected():
             self.clear_state()
-            self.out("Hantype is off")
+            self.out("Hantype is off (IBus is not running).")
             return 0
         current = self.ibus.current()
         if current != ENGINE:
@@ -311,7 +316,7 @@ class Ime:
             self.ibus.run("exit")
             self.wait_for(lambda: not self.ibus.connected(), SWITCH_TIMEOUT)
             self.clear_state()
-            self.out("Hantype is off.")
+            self.out("Hantype is off. IBus was stopped (it was started by 'ime on').")
             return 0
         if not target:
             raise ImeError("Hantype stays selected: IBus has no other input method to "
@@ -336,13 +341,25 @@ class Ime:
             self.out(f"  Input method:  {current or 'none'}")
             self.out(f"  Registered:    {'yes' if listed else 'no (ime on will reload IBus)'}")
         self.out(f"  Session:       {session['desktop']} ({session['session']})")
-        self.out(f"  Installed in:  {INSTALL_DIR}")
+        shown = str(INSTALL_DIR)
+        home = str(self.environ.get("HOME") or "").rstrip("/")
+        if home and shown.startswith(home + "/"):
+            shown = "~" + shown[len(home):]
+        self.out(f"  Installed in:  {shown}")
         return 0 if active else 1
 
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     command = argv[0] if argv else "help"
+    if command in ("update", "upgrade"):          # two names, one operation
+        # Imported only here: on/off/status never need the network code.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import updater
+        try:
+            return updater.run(argv[1:], ibus=Ibus())
+        except KeyboardInterrupt:
+            return 130
     if command in ("help", "-h", "--help") or len(argv) > 1:
         print(USAGE, end="")
         return 0 if command in ("help", "-h", "--help") else 2

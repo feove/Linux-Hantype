@@ -62,6 +62,7 @@ class HantypeEngine(IBus.Engine):
         if not self.buffer:
             self.candidates = []
             self.hide_preedit_text()
+            self._hide_auxiliary()
             self.hide_lookup_table()
             return
 
@@ -72,18 +73,44 @@ class HantypeEngine(IBus.Engine):
         engine.check(self.buffer)
         self.candidates = list(engine.suggestions)
 
-        self.update_preedit_text(
-            IBus.Text.new_from_string(self.buffer), len(self.buffer), True
-        )
+        # Underlined composition text (rendering is still IBus's/the app's).
+        preedit = IBus.Text.new_from_string(self.buffer)
+        try:
+            preedit.append_attribute(IBus.AttrType.UNDERLINE, IBus.AttrUnderline.SINGLE,
+                                     0, len(self.buffer))
+        except (AttributeError, TypeError):
+            pass  # cosmetic only: never let it break typing
+        self.update_preedit_text(preedit, len(self.buffer), True)
 
         if not self.candidates:
+            self._hide_auxiliary()
             self.hide_lookup_table()
             return
+
+        # Native IBus auxiliary text: how the input was split into syllables,
+        # shown in the candidate popup above the candidates ("lao'shi'ni'hao").
+        try:
+            self.update_auxiliary_text(IBus.Text.new_from_string(self._spelling(engine)), True)
+        except (AttributeError, TypeError):
+            pass  # cosmetic only: never let it break typing
 
         table = IBus.LookupTable.new(3, 0, True, False)
         for candidate in self.candidates:
             table.append_candidate(IBus.Text.new_from_string(candidate.hanzi))
         self.update_lookup_table(table, True)
+
+    def _hide_auxiliary(self):
+        try:
+            self.hide_auxiliary_text()
+        except (AttributeError, TypeError):
+            pass
+
+    def _spelling(self, engine) -> str:
+        """Segmented Pinyin for display; the raw input if it is not fully parsed."""
+        syllables = list(engine.segmentations)
+        if getattr(engine, "unparsed", "") or "".join(syllables) != self.buffer:
+            return self.buffer
+        return "'".join(syllables)
 
     def _clear(self):
         self.buffer = ""

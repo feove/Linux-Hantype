@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Install Linux-Hantype for the current user (normally run via ./install.sh).
 
-Stages, each shown with a progress mark:
-  1. Checking Linux environment   distribution, desktop, Python XML parser,
-                                  install location (never the source folder)
-  2. Checking dependencies        IBus, Python GObject/IBus bindings
-  3. Installing required packages shows the exact command, runs it only if you
-                                  answer "y" (uses sudo)
-  4. Installing Linux-Hantype     engine, ime command and dictionaries, copied to
-                                  <Documents>/Linux-Hantype with a manifest
-  5. Registering IBus engine      one file in /usr/share/ibus/component (the only
-                                  place IBus looks); exact sudo command, asks first
-  6. Installing ime command       ~/.local/bin/ime (never overwrites another
-                                  program); asks before editing a shell file
-  7. Verifying installation       runs the installed engine's self-check
+Stages, each shown with a progress bar of the real work done:
+  1. Checking environment     distribution, desktop, Python XML parser and the
+                              install folder (never the source folder)
+  2. Checking dependencies    IBus, Python GObject/IBus bindings
+  3. Installing packages      shows the exact command, runs it only if you
+                              answer "y" (uses sudo; its output stays visible)
+  4. Installing application   engine, ime command and dictionaries, copied to
+                              ~/.local/share/linux-hantype (or --dest) with a manifest
+  5. Registering IBus         one file in /usr/share/ibus/component (the only
+                              place IBus looks); exact sudo command, asks first
+  6. Installing CLI           ~/.local/bin/ime (never overwrites another
+                              program); asks before editing a shell file
+  7. Verifying installation   runs the installed engine's self-check
 
 Nothing privileged or persistent happens without a "y". If something fails
 before the privileged step on a fresh install, the user-level changes are
@@ -23,6 +23,7 @@ rolled back. Safe to run again to update.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -32,17 +33,32 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hantype_common as hc  # noqa: E402
 
+
+def _load_termui():
+    """The progress display lives in src/termui.py (shared with ime update)."""
+    if "termui" in sys.modules:
+        return sys.modules["termui"]
+    path = Path(__file__).resolve().parents[1] / "src" / "termui.py"
+    spec = importlib.util.spec_from_file_location("termui", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["termui"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+termui = _load_termui()
+Progress = termui.Display          # kept for callers that pass progress=
+
 CHECK_IBUS_BINDINGS = (
     "import gi; gi.require_version('IBus', '1.0'); "
     "from gi.repository import IBus, GLib"
 )
-STEP_WIDTH = 36
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Install Linux-Hantype for the current user.")
     parser.add_argument("--dest", type=Path, help="install directory "
-                        "(default: ~/Documents/Linux-Hantype, or the existing installation)")
+                        "(default: ~/.local/share/linux-hantype, or $XDG_DATA_HOME/linux-hantype)")
     parser.add_argument("--python", help="Python interpreter with the IBus GObject bindings "
                         "(default: /usr/bin/python3)")
     parser.add_argument("--component-dir", type=Path, default=hc.SYSTEM_COMPONENT_DIR,
@@ -56,62 +72,6 @@ def parse_args(argv=None):
     parser.add_argument("--skip-checks", action="store_true",
                         help="continue even if dependencies are missing")
     return parser.parse_args(argv)
-
-
-# --------------------------------------------------------------------------
-# Terminal progress (standard library only)
-# --------------------------------------------------------------------------
-
-class Progress:
-    SYMBOLS = {"ok": ("✓", "+"), "warn": ("!", "!"), "fail": ("✗", "x"), "skip": ("-", "-")}
-    COLORS = {"ok": "32", "warn": "33", "fail": "31", "skip": "2"}
-
-    def __init__(self, stream=None):
-        self.stream = stream or sys.stdout
-        self.tty = hasattr(self.stream, "isatty") and self.stream.isatty()
-        encoding = (getattr(self.stream, "encoding", "") or "").lower()
-        self.unicode = "utf" in encoding
-        self.color = self.tty and not os.environ.get("NO_COLOR")
-        self.title = ""
-        self.line_open = False
-
-    def write(self, text: str) -> None:
-        self.stream.write(text)
-        self.stream.flush()
-
-    def header(self, text: str) -> None:
-        self.write(f"\n{self._bold(text)}\n\n")
-
-    def begin(self, title: str) -> None:
-        self.title = title
-        if self.tty:
-            self.write(f"  [ ] {title}")
-            self.line_open = True
-
-    def pause(self) -> None:
-        """Finish the open line before prompts, notes or child processes."""
-        if self.line_open:
-            self.write("\n")
-            self.line_open = False
-
-    def note(self, text: str) -> None:
-        self.pause()
-        for line in text.splitlines():
-            self.write(f"      {line}\n")
-
-    def end(self, status: str, detail: str = "") -> None:
-        symbol = self.SYMBOLS[status][0 if self.unicode else 1]
-        if self.color:
-            symbol = f"\033[{self.COLORS[status]}m{symbol}\033[0m"
-        line = f"  [{symbol}] {self.title:<{STEP_WIDTH}} {detail}".rstrip()
-        if self.line_open:
-            self.write("\r\033[K" + line + "\n")
-            self.line_open = False
-        else:
-            self.write(line + "\n")
-
-    def _bold(self, text: str) -> str:
-        return f"\033[1m{text}\033[0m" if self.color else text
 
 
 class StepFailed(Exception):
@@ -139,14 +99,19 @@ def python_can_import(python: str, code: str) -> bool:
     return result.returncode == 0
 
 
-def check_dependencies(python: str) -> dict:
+def check_dependencies(python: str, on_step=None) -> dict:
+    """Check each dependency; on_step(fraction, name) reports real progress."""
+    step = on_step or (lambda fraction, name: None)
+    step(0.0, "Python")
     has_python = os.path.isfile(python) and os.access(python, os.X_OK)
-    return {
-        "python": has_python,
-        "ibus": shutil.which("ibus") is not None,
-        "python-ibus": has_python and python_can_import(python, CHECK_IBUS_BINDINGS),
-        "orjson": has_python and python_can_import(python, "import orjson"),
-    }
+    step(0.25, "IBus")
+    has_ibus = shutil.which("ibus") is not None
+    step(0.5, "Python IBus bindings")
+    bindings = has_python and python_can_import(python, CHECK_IBUS_BINDINGS)
+    step(0.75, "orjson (optional)")
+    orjson = has_python and python_can_import(python, "import orjson")
+    step(1.0, "")
+    return {"python": has_python, "ibus": has_ibus, "python-ibus": bindings, "orjson": orjson}
 
 
 def process_running(name: str) -> bool:
@@ -200,10 +165,10 @@ def destination_conflict(dest: Path, repo: Path) -> str | None:
 # File installation
 # --------------------------------------------------------------------------
 
-def copy_file(src: Path, dst: Path, mode: int) -> None:
+def copy_file(src: Path, dst: Path, mode: int, on_bytes=None) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name("." + dst.name + ".hantype-tmp")
-    shutil.copyfile(src, tmp)
+    termui.copy_with_progress(src, tmp, on_bytes)
     os.chmod(tmp, mode)
     os.replace(tmp, dst)
 
@@ -216,8 +181,11 @@ def write_text(dst: Path, text: str, mode: int) -> None:
     os.replace(tmp, dst)
 
 
-def install_files(repo: Path, dest: Path, python: str, force: bool) -> dict:
-    """Copy files into dest and return the new manifest. Raises HantypeError."""
+def install_files(repo: Path, dest: Path, python: str, force: bool, on_progress=None) -> dict:
+    """Copy files into dest and return the new manifest. Raises HantypeError.
+
+    on_progress(fraction, name) reports the share of bytes copied so far.
+    """
     old = hc.load_manifest(dest)
     if old is None and dest.exists() and any(dest.iterdir()):
         raise hc.HantypeError(
@@ -246,9 +214,16 @@ def install_files(repo: Path, dest: Path, python: str, force: bool) -> dict:
 
     dest.mkdir(parents=True, exist_ok=True)
     files = {}
+    total = sum((repo / rel).stat().st_size for rel in hc.CODE_FILES + hc.DATA_FILES) or 1
+    copied = [0]
     for rel in hc.CODE_FILES + hc.DATA_FILES:
         mode = 0o755 if rel in hc.EXECUTABLE_FILES else 0o644
-        copy_file(repo / rel, dest / rel, mode)
+
+        def on_bytes(count, rel=rel):
+            copied[0] += count
+            if on_progress:
+                on_progress(copied[0] / total, rel)
+        copy_file(repo / rel, dest / rel, mode, on_bytes)
         files[rel] = planned[rel]
     staged = dest / hc.STAGED_COMPONENT
     write_text(staged, component_xml, 0o644)
@@ -268,6 +243,8 @@ def install_files(repo: Path, dest: Path, python: str, force: bool) -> dict:
         "exec": exec_command,
         "files": files,
         "component": (old or {}).get("component"),
+        # Which commit is installed; read by `ime update` (None if unknown).
+        "source": hc.source_metadata(repo),
     })
     hc.write_manifest(dest, manifest)
     return manifest
@@ -293,8 +270,9 @@ def install_component(staged: Path, component_dir: Path, *, allow_sudo: bool,
         return "installed"
 
     command = ["sudo", "install", "-m", "0644", str(staged), str(target)]
+    shown = " ".join(command[:4] + [hc.shell_path(part) for part in command[4:]])
     out("IBus only looks for input methods in its system folder, so one file\n"
-        f"must be copied there with administrator rights:\n\n    {' '.join(command)}\n")
+        f"must be copied there with administrator rights:\n\n    {shown}\n")
     if not (allow_sudo and interactive):
         return "manual"
     if not hc.confirm("      Run this command now?", input_fn):
@@ -348,7 +326,8 @@ class Installer:
         self.input_fn = input_fn
         self.interactive = sys.stdin.isatty() if interactive is None else interactive
         self.run = run
-        self.p = progress or Progress()
+        self.ui = progress or termui.Display()
+        self.current = None
         self.repo = hc.REPO_ROOT
         self.python = args.python or default_python()
         self.component_dir = args.component_dir.expanduser().absolute()
@@ -363,25 +342,30 @@ class Installer:
     def ask(self, question: str) -> bool:
         if not self.interactive:
             return False
-        self.p.pause()
-        return hc.confirm("      " + question, self.input_fn)
+        return self.ui.ask(question, self.input_fn)
 
     def stage(self, title, func):
-        self.p.begin(title)
-        status, detail = func()
-        self.p.end(status, detail)
+        self.current = self.ui.stage(title)
+        status, detail = func(self.current)
+        if status == "warn":
+            self.current.warn(detail)
+        else:
+            self.current.done(detail, status=status)
 
     # --------------------------------------------------------------- stages
-    def check_environment(self):
+    def check_environment(self, st):
+        st.progress(0.0, "distribution and desktop")
         info = hc.read_os_release()
         self.family = hc.detect_family(info)
         self.session = hc.detect_session()
-        distro = info.get("PRETTY_NAME") or info.get("NAME") or "unknown Linux"
-        detail = f"{distro} · {self.session['desktop']} ({self.session['session']})"
+        distro = info.get("NAME") or info.get("PRETTY_NAME") or "unknown Linux"
+        desktop = self.session["desktop"]
+        detail = f"{distro}, {desktop.capitalize() if desktop != 'unknown' else 'no desktop'}"
         status = "ok"
 
         if sys.version_info < (3, 8):
             raise StepFailed("Python too old", "Python 3.8 or newer is required.")
+        st.progress(0.25, "project files")
         missing = [rel for rel in hc.CODE_FILES + hc.DATA_FILES + (hc.TEMPLATE_FILE,)
                    if not (self.repo / rel).is_file()]
         if missing:
@@ -389,15 +373,17 @@ class Installer:
                              "Required project files are missing:\n  " + "\n  ".join(missing),
                              "Download the complete repository (including data/json/) "
                              "and run ./install.sh again.")
+        st.progress(0.5, "Python XML parser")
         problem = hc.xml_parser_problem()
         if problem:
-            self.p.note(problem)
+            self.ui.note(problem)
             status = "warn"
         if not self.family:
-            self.p.note("This distribution family is not supported for automatic package "
+            self.ui.note("This distribution family is not supported for automatic package "
                         "installation; packages must be installed by hand.")
             status = "warn"
 
+        st.progress(0.75, "install folder")
         self.dest, self.migrate_from = self.choose_destination()
         self.fresh = not (self.dest / hc.MANIFEST_NAME).exists()
         if os.environ.get("IBUS_COMPONENT_PATH"):
@@ -410,24 +396,16 @@ class Installer:
         record = hc.read_install_record()
         if explicit:
             dest = self.args.dest.expanduser().absolute()
-        elif record and (Path(record["install_dir"]) / hc.MANIFEST_NAME).exists():
-            dest = Path(record["install_dir"])          # update in place
+        elif (record and (Path(record["install_dir"]) / hc.MANIFEST_NAME).exists()
+              and Path(record["install_dir"]) not in hc.legacy_install_dirs()):
+            dest = Path(record["install_dir"])          # a custom --dest: update in place
         else:
-            dest = hc.default_install_dir()
+            dest = hc.default_install_dir()             # an old Documents copy is moved
         reason = destination_conflict(dest, self.repo)
         if reason:
-            if explicit:
-                raise StepFailed("unsafe install folder", f"Cannot install into {dest}: {reason}.",
-                                 "Choose another folder with --dest.")
-            alt = hc.alternative_install_dir()
-            alt_reason = destination_conflict(alt, self.repo)
-            self.p.note(f"The default install folder {dest} cannot be used: {reason}.")
-            if alt_reason or not self.ask(f"Install into {alt} instead?"):
-                raise StepFailed("install folder conflict",
-                                 f"Not installing into {dest}: {reason}.",
-                                 "Run ./install.sh again and accept the suggested folder, "
-                                 "or choose one with ./install.sh --dest DIR.")
-            dest = alt
+            raise StepFailed("unsafe install folder",
+                             f"Cannot install into {hc.display_path(dest)}: {reason}.",
+                             "Choose another folder with ./install.sh --dest DIR.")
         migrate = []
         for other in hc.known_install_dirs():
             if other.resolve() == dest.resolve() or not other.exists():
@@ -435,26 +413,26 @@ class Installer:
             try:
                 manifest = hc.load_manifest(other)
             except hc.HantypeError as exc:
-                self.p.note(f"Ignoring {other}: {exc}")
+                self.ui.note(f"Ignoring {hc.display_path(other)}: {exc}")
                 continue
             if manifest is not None:
                 migrate.append((other, manifest))
         return dest, migrate
 
-    def check_dependencies(self):
-        self.deps = check_dependencies(self.python)
+    def check_dependencies(self, st):
+        self.deps = check_dependencies(self.python, on_step=st.progress)
         self.missing = [key for key in ("python", "ibus", "python-ibus") if not self.deps[key]]
         if not self.component_dir.is_dir() and "ibus" not in self.missing:
             self.missing.append("ibus")
         if not self.missing:
-            return "ok", "all present" + ("" if self.deps["orjson"] else " (orjson optional)")
+            return "ok", "all found"
         names = (hc.package_names(self.family, self.missing) if self.family
                  else self.missing)
         return "warn", "missing: " + ", ".join(names)
 
-    def install_packages(self):
+    def install_packages(self, st):
         if not self.missing:
-            return "ok", "nothing to install"
+            return "ok", "none needed"
         if self.args.skip_checks:
             return "skip", "skipped (--skip-checks)"
         if not self.family:
@@ -465,7 +443,7 @@ class Installer:
         command = hc.install_command(self.family, self.missing)
         names = hc.package_names(self.family, self.missing)
         text = " ".join(command)
-        self.p.note("These packages are needed:  " + " ".join(names) + f"\nCommand:  {text}")
+        self.ui.note("These packages are needed:  " + " ".join(names) + f"\nCommand:  {text}")
         recovery = f"Run this yourself, then run ./install.sh again:\n    {text}"
         if self.family == "debian":
             recovery += "\n(If apt cannot find a package, run 'sudo apt update' first.)"
@@ -473,10 +451,12 @@ class Installer:
             raise StepFailed("packages missing", "Required packages are not installed.", recovery)
         if not self.ask("Install them now with this command?"):
             raise StepFailed("declined", "Required packages were not installed.", recovery)
-        self.p.pause()
+        self.ui.pause()               # the package manager's own output stays visible
         if self.run(command).returncode != 0:
             raise StepFailed("package manager failed",
-                             "The package manager did not finish successfully.", recovery)
+                             "The package manager did not finish successfully (its messages "
+                             "are shown above).", recovery)
+        st.progress(0.8, "checking again")
         self.deps = check_dependencies(self.python)
         still = [k for k in ("python", "ibus", "python-ibus") if not self.deps[k]]
         if still or not self.component_dir.is_dir():
@@ -484,12 +464,13 @@ class Installer:
                              "Still missing after installation: " + ", ".join(still or ["ibus"]),
                              recovery)
         self.missing = []
-        return "ok", "installed " + " ".join(names)
+        return "ok", f"installed {len(names)} package{'s' if len(names) != 1 else ''}"
 
-    def install_app(self):
+    def install_app(self, st):
         created = not self.dest.exists()
         try:
-            self.manifest = install_files(self.repo, self.dest, self.python, self.args.force)
+            self.manifest = install_files(self.repo, self.dest, self.python, self.args.force,
+                                          on_progress=st.progress)
         except hc.HantypeError as exc:
             raise StepFailed("files not installed", str(exc),
                              "Fix the problem above and run ./install.sh again.")
@@ -497,10 +478,12 @@ class Installer:
             self.undo.append(("installed files", lambda: hc.remove_installation_files(
                 self.dest, self.manifest, False, out=lambda *_: None)))
         self.record_installation()
-        detail = f"{self.dest}"
+        size = sum((self.dest / rel).stat().st_size for rel in self.manifest["files"]
+                   if (self.dest / rel).is_file())
+        detail = f"{len(self.manifest['files'])} files, {size / 1048576:.0f} MB"
         if created or self.fresh:
             return "ok", detail
-        return "ok", f"updated {detail}"
+        return "ok", f"updated, {detail}"
 
     def record_installation(self):
         previous = hc.read_install_record()
@@ -519,7 +502,7 @@ class Installer:
                         pass
             self.undo.append(("install record", restore))
 
-    def register_component(self):
+    def register_component(self, st):
         if not self.component_dir.is_dir():
             raise StepFailed("IBus folder missing",
                              f"{self.component_dir} does not exist: IBus is not installed.",
@@ -527,9 +510,10 @@ class Installer:
         status = install_component(
             self.dest / hc.STAGED_COMPONENT, self.component_dir,
             allow_sudo=not self.args.no_sudo, interactive=self.interactive,
-            input_fn=self.input_fn, run=self.run, out=self.p.note)
+            input_fn=self.input_fn, run=self.run, out=self.ui.note)
         target = self.component_dir / hc.COMPONENT_FILENAME
-        command = f"sudo install -m 0644 {self.dest / hc.STAGED_COMPONENT} {target}"
+        command = (f"sudo install -m 0644 {hc.shell_path(self.dest / hc.STAGED_COMPONENT)} "
+                   f"{hc.shell_path(target)}")
         if status in ("installed", "unchanged"):
             # A system file now points at this installation: from here on,
             # failures are reported instead of silently rolled back.
@@ -538,7 +522,7 @@ class Installer:
             self.manifest["component_sha256"] = hc.file_sha256(target)
             hc.write_manifest(self.dest, self.manifest)
             self.record_installation()
-            return "ok", "already registered" if status == "unchanged" else str(target)
+            return "ok", "already registered" if status == "unchanged" else "registered"
         if status == "manual":
             self.manual_commands.append(command)
             return "warn", "needs one command (shown at the end)"
@@ -551,7 +535,7 @@ class Installer:
                          + ("(you declined)." if status == "declined" else "(sudo failed)."),
                          f"Run ./install.sh again, or run this yourself:\n    {command}")
 
-    def install_ime(self):
+    def install_ime(self, st):
         previous = (self.manifest.get("ime") or {}).get("path")
         try:
             target, note = choose_ime_target(self.bin_dir, previous)
@@ -559,7 +543,8 @@ class Installer:
             raise StepFailed("no command name", str(exc),
                              f"You can still run: {self.python} {self.dest / hc.IME_FILE} on")
         if note:
-            self.p.note(note + f" using '{target.name}' instead.")
+            self.ui.note(note + f" using '{target.name}' instead.")
+        st.progress(0.33, target.name)
         existed = target.exists()
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         write_text(target, hc.ime_wrapper_text(self.python, self.dest / hc.IME_FILE), 0o755)
@@ -568,22 +553,24 @@ class Installer:
                 target, None, out=lambda *_: None)))
         if previous and previous != str(target):
             hc.remove_wrapper(Path(previous), (self.manifest.get("ime") or {}).get("sha256"),
-                              out=self.p.note)
+                              out=self.ui.note)
         self.manifest["ime"] = {"path": str(target), "sha256": hc.file_sha256(target)}
         self.command = target.name
+        st.progress(0.66, "PATH")
 
         if not path_contains(self.bin_dir):
             self.setup_path(target)
         hc.write_manifest(self.dest, self.manifest)
         self.record_installation()
-        return "ok", str(target)
+        return "ok", hc.display_path(target)
 
     def setup_path(self, target: Path):
         startup = hc.shell_startup_file()
         default_bin = hc.bin_dir().absolute()
         if self.bin_dir != default_bin or startup is None:
-            self.command = str(target)
-            self.notes.append(f"{self.bin_dir} is not in your PATH; the full command is shown.")
+            self.command = hc.display_path(target)
+            self.notes.append(f"{hc.display_path(self.bin_dir)} is not in your PATH; "
+                              "the full command is shown.")
             return
         already = False
         try:
@@ -594,9 +581,10 @@ class Installer:
             self.notes.append("Open a new terminal so that the ime command is found.")
             self.manifest["path_edit"] = str(startup)
             return
-        self.p.note(f"{self.bin_dir} is not in your PATH, so '{target.name}' would not be found.")
-        if not self.ask(f"Add it to your PATH in {startup}?"):
-            self.command = str(target)
+        self.ui.note(f"{hc.display_path(self.bin_dir)} is not in your PATH, so "
+                    f"'{target.name}' would not be found.")
+        if not self.ask(f"Add it to your PATH in {hc.display_path(startup)}?"):
+            self.command = hc.display_path(target)
             return
         startup.parent.mkdir(parents=True, exist_ok=True)
         with open(startup, "a", encoding="utf-8") as handle:   # append; keeps symlinks
@@ -605,10 +593,13 @@ class Installer:
         self.undo.append(("PATH line", lambda: hc.remove_path_block(startup)))
         self.notes.append("Open a new terminal so that the ime command is found.")
 
-    def verify(self):
+    def verify(self, st):
         problems = []
         engine = [self.python, "-B", str(self.dest / hc.ENGINE_FILE), "--check"]
+        st.busy("engine self-check")       # loads all dictionaries: a few seconds
         result = self.run(engine, capture_output=True, text=True, timeout=120)
+        st.idle()
+        st.progress(1 / 3, "IBus registration")
         if result.returncode != 0:
             problems.append("The engine self-check failed:\n    "
                             + (result.stderr or result.stdout).strip().replace("\n", "\n    "))
@@ -617,6 +608,7 @@ class Installer:
             if not target.exists() or hc.file_sha256(target) != hc.file_sha256(
                     self.dest / hc.STAGED_COMPONENT):
                 problems.append(f"{target} is missing or different from the installed copy.")
+        st.progress(2 / 3, "ime command")
         ime = Path(self.manifest["ime"]["path"])
         result = self.run([str(ime), "help"], capture_output=True, text=True, timeout=30)
         if result.returncode != 0:
@@ -625,19 +617,21 @@ class Installer:
             raise StepFailed("verification failed", "\n".join(problems),
                              "Fix the problem above and run ./install.sh again "
                              "(or ./uninstall.sh to remove Linux-Hantype).")
-        return "ok", "engine self-check passed"
+        return "ok", "self-check passed"
 
-    def migrate(self):
+    def migrate(self, st):
         moved = []
-        for old_dir, manifest in self.migrate_from:
+        for index, (old_dir, manifest) in enumerate(self.migrate_from):
+            st.progress(index / len(self.migrate_from), hc.display_path(old_dir))
             kept = hc.remove_installation_files(old_dir, manifest, False, out=lambda *_: None)
             old_ime = (manifest.get("ime") or {}).get("path")
             if old_ime and old_ime != self.manifest["ime"]["path"]:
                 hc.remove_wrapper(Path(old_ime), manifest["ime"].get("sha256"),
                                   out=lambda *_: None)
             if kept:
-                self.p.note(f"Kept your modified files in {old_dir}: " + ", ".join(kept))
-            moved.append(str(old_dir))
+                self.ui.note(f"Kept your modified files in {hc.display_path(old_dir)}: "
+                             + ", ".join(kept))
+            moved.append(hc.display_path(old_dir))
         return "ok", "removed " + ", ".join(moved)
 
     def rollback(self) -> list[str]:
@@ -653,36 +647,37 @@ class Installer:
 
     # ----------------------------------------------------------------- run
     def main(self) -> int:
-        self.p.header("Linux-Hantype")
+        self.ui.header("Linux-Hantype Installer")
         steps = [
-            ("Checking Linux environment", self.check_environment),
+            ("Checking environment", self.check_environment),
             ("Checking dependencies", self.check_dependencies),
-            ("Installing required packages", self.install_packages),
-            ("Installing Linux-Hantype", self.install_app),
-            ("Registering IBus engine", self.register_component),
-            ("Installing ime command", self.install_ime),
+            ("Installing packages", self.install_packages),
+            ("Installing application", self.install_app),
+            ("Registering IBus", self.register_component),
+            ("Installing CLI", self.install_ime),
             ("Verifying installation", self.verify),
         ]
         try:
             for title, func in steps:
                 self.stage(title, func)
             if self.migrate_from:
-                self.stage("Removing previous installation", self.migrate)
+                self.stage("Removing old copy", self.migrate)
         except StepFailed as exc:
-            self.p.end("fail", exc.short)
+            self.current.fail(exc.short)
             return self.report_failure(exc)
         except KeyboardInterrupt:
-            self.p.end("fail", "interrupted")
+            if self.current:
+                self.current.fail("interrupted")
             return self.report_failure(StepFailed(
                 "interrupted", "interrupted by you.",
                 "Run ./install.sh again to finish, or ./uninstall.sh to remove."))
 
         self.undo.clear()
         if self.manual_commands:
-            self.p.write("\nAlmost done: run this command once to finish:\n\n")
+            self.ui.message("\nAlmost done. Run this command once to finish:\n", "warn")
             for command in self.manual_commands:
-                self.p.write(f"    {command}\n")
-            self.p.write("\nthen run ./install.sh again.\n")
+                self.ui.write(f"    {command}\n")
+            self.ui.write("\nthen run ./install.sh again.\n")
             return 1
 
         for unit in legacy_services():
@@ -690,28 +685,30 @@ class Installer:
                               f"unchanged (systemctl --user disable --now {unit.name}).")
         if process_running("fcitx5"):
             self.notes.append("Fcitx5 is running. It was left untouched; 'ime on' uses IBus.")
-        self.p.write("\nInstallation complete!\n\n")
-        self.p.write(f"  Start:   {self.command} on\n")
-        self.p.write(f"  Stop:    {self.command} off\n")
-        self.p.write(f"  Status:  {self.command} status\n")
+        self.ui.message("\nInstallation complete.", "ok")
+        self.ui.write(f"\n  Installed in:  {hc.display_path(self.dest)}\n")
+        self.ui.write(f"\n  Start:   {self.command} on\n")
+        self.ui.write(f"  Stop:    {self.command} off\n")
+        self.ui.write(f"  Status:  {self.command} status\n")
+        self.ui.write(f"  Update:  {self.command} update\n")
         for note in self.notes:
-            self.p.write(f"\n  {note}")
-        self.p.write("\n" if self.notes else "")
+            self.ui.write(f"\n  {note}")
+        self.ui.write("\n" if self.notes else "")
         return 0
 
     def report_failure(self, exc: StepFailed) -> int:
-        self.p.write(f"\nInstallation stopped: {exc.message}\n")
+        self.ui.message(f"\nInstallation failed: {exc.message}", "fail")
         if not self.privileged_done:
             undone = self.rollback()
             if undone:
-                self.p.write("Undid the changes made in this run: " + ", ".join(undone) + ".\n")
+                self.ui.write("Undid the changes made in this run: " + ", ".join(undone) + ".\n")
             elif self.fresh:
-                self.p.write("Nothing was changed.\n")
+                self.ui.write("Nothing was changed.\n")
         else:
-            self.p.write("Linux-Hantype is partly installed. Run ./install.sh again after "
-                         "fixing the problem, or ./uninstall.sh to remove it.\n")
+            self.ui.write("Linux-Hantype is partly installed. Run ./install.sh again after "
+                          "fixing the problem, or ./uninstall.sh to remove it.\n")
         if exc.recovery:
-            self.p.write("\n" + exc.recovery + "\n")
+            self.ui.write("\n" + exc.recovery + "\n")
         return 1
 
 

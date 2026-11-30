@@ -20,10 +20,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 APP_DIR_NAME = "linux-hantype"
-# Default install location: <XDG Documents dir>/Linux-Hantype (temporary choice,
-# change it here). ALT_INSTALL_DIR is offered when that location is unsafe.
-DEFAULT_INSTALL_SUBDIR = "Linux-Hantype"
-LEGACY_INSTALL_DIRS = (".local/share/linux-hantype",)   # relative to $HOME
+# Default install location: $XDG_DATA_HOME/linux-hantype (~/.local/share/linux-hantype).
+# Other folders can be chosen with ./install.sh --dest DIR.
+# Earlier versions could install into <Documents>/Linux-Hantype; an installation
+# found there (recognised by its manifest only) is moved to the new location.
+LEGACY_DOCUMENTS_SUBDIR = "Linux-Hantype"
 STATE_RECORD = "install.json"                           # in the state dir
 COMPONENT_NAME = "org.freedesktop.IBus.Hantype"   # == IBUS_COMPONENT_NAME in engine.py
 ENGINE_NAME = "hantype"                            # == IBUS_ENGINE_NAME in engine.py
@@ -42,23 +43,21 @@ PATH_BLOCK_END = "# <<< linux-hantype <<<"
 EXEC_PLACEHOLDER = "@HANTYPE_EXEC@"
 
 # Repository-relative files installed with the same relative layout, so the
-# engine finds data/json/ next to src/ exactly as in the repository.
-CODE_FILES = (
-    "src/data_manager.py",
-    "src/pn_engine.py",
-    "src/sources.py",
-    "src/ibus_engine/engine.py",
-    "src/ime.py",
-)
-DATA_FILES = (
-    "data/json/characters.json",
-    "data/json/bigrams.json",
-    "data/json/words.json",
-)
-EXECUTABLE_FILES = frozenset({"src/ibus_engine/engine.py", "src/ime.py"})
+# engine finds data/json/ next to src/ exactly as in the repository. The list
+# lives in packaging/files.json (data only) so that `ime update` can read the
+# list of a newer version without running any of its code.
+FILES_LIST = "packaging/files.json"
+_FILES = json.loads((REPO_ROOT / FILES_LIST).read_text(encoding="utf-8"))
+CODE_FILES = tuple(_FILES["code"])
+DATA_FILES = tuple(_FILES["data"])
+EXECUTABLE_FILES = frozenset(_FILES["executable"])
 ENGINE_FILE = "src/ibus_engine/engine.py"
 IME_FILE = "src/ime.py"
-TEMPLATE_FILE = "packaging/ibus/hantype.xml"
+TEMPLATE_FILE = _FILES["component_template"]
+
+# Where `ime update` gets new versions (also recorded in the manifest).
+SOURCE_REPOSITORY = "feove/Linux-Hantype"
+SOURCE_BRANCH = "main"
 STAGED_COMPONENT = "ibus/" + COMPONENT_FILENAME   # inside the install dir
 
 # Distribution package names, per package family.
@@ -137,27 +136,44 @@ def documents_dir(environ=None) -> Path:
 
 
 def default_install_dir(environ=None) -> Path:
-    """Default XDG user application data directory."""
-    environ = os.environ if environ is None else environ
-
-    return _xdg_dir(
-        environ, "XDG_DATA_HOME", ".local/share"
-    ) / APP_DIR_NAME
-
-def alternative_install_dir(environ=None) -> Path:
-    """Offered (with consent) when the default location is unsafe."""
+    """$XDG_DATA_HOME/linux-hantype, normally ~/.local/share/linux-hantype."""
     environ = os.environ if environ is None else environ
     return _xdg_dir(environ, "XDG_DATA_HOME", ".local/share") / APP_DIR_NAME
 
 
 def legacy_install_dirs(environ=None) -> list[Path]:
-    home = home_dir(environ)
-    return [home / rel for rel in LEGACY_INSTALL_DIRS]
+    """Folders earlier versions installed into (only used if they hold our manifest)."""
+    return [home_dir(environ) / ".local" / "share" / APP_DIR_NAME,
+            documents_dir(environ) / LEGACY_DOCUMENTS_SUBDIR]
 
 
 def state_dir(environ=None) -> Path:
     environ = os.environ if environ is None else environ
     return _xdg_dir(environ, "XDG_STATE_HOME", ".local/state") / APP_DIR_NAME
+
+
+def display_path(path, environ=None) -> str:
+    """Path for messages: the home folder is shown as ~ (keeps usernames out of
+    screenshots and recordings; still valid when pasted into a shell)."""
+    text = str(path)
+    home = str(home_dir(environ)).rstrip("/")
+    if home and home != "/" and (text == home or text.startswith(home + "/")):
+        return "~" + text[len(home):]
+    return text
+
+
+def shell_path(path, environ=None) -> str:
+    """A path for a command line shown to the user: ~ for home, quoted if needed."""
+    text = display_path(path, environ)
+    if text.startswith("~/"):
+        return "~/" + shlex.quote(text[2:])
+    return shlex.quote(text)
+
+
+def hide_home(text: str, environ=None) -> str:
+    """Replace the home folder with ~ anywhere in a message."""
+    home = str(home_dir(environ)).rstrip("/")
+    return text.replace(home + "/", "~/") if home and home != "/" else text
 
 
 def bin_dir(environ=None) -> Path:
@@ -286,6 +302,49 @@ def file_sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def git_head(repo: Path) -> tuple[str | None, str | None]:
+    """(commit, branch) of a Git checkout, read from .git without running git.
+
+    Returns (None, None) when repo is not a plain checkout or it cannot be read.
+    """
+    git = repo / ".git"
+    try:
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None, None
+    branch = None
+    if head.startswith("ref: "):
+        ref = head[5:].strip()
+        if ref.startswith("refs/heads/"):
+            branch = ref[len("refs/heads/"):]
+        try:
+            commit = (git / ref).read_text(encoding="utf-8").strip()
+        except OSError:
+            commit = None
+            try:
+                for line in (git / "packed-refs").read_text(encoding="utf-8").splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] == ref:
+                        commit = parts[0]
+            except OSError:
+                pass
+    else:
+        commit = head
+    if not commit or not _SHA.fullmatch(commit):
+        return None, branch
+    return commit, branch
+
+
+def source_metadata(repo: Path) -> dict:
+    """Version information recorded in the manifest for `ime update`."""
+    commit, branch = git_head(repo)
+    return {"repository": SOURCE_REPOSITORY, "branch": branch, "commit": commit,
+            "method": "install.sh"}
 
 
 def load_manifest(install_dir: Path) -> dict | None:
