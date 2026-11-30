@@ -137,9 +137,10 @@ def documents_dir(environ=None) -> Path:
 
 
 def default_install_dir(environ=None) -> Path:
-    """<Documents>/Linux-Hantype."""
-    return documents_dir(environ) / DEFAULT_INSTALL_SUBDIR
-
+    """Default XDG user application data directory."""
+    return _xdg_dir(
+        environ, "XDG_DATA_HOME", ".local/share"
+    ) / APP_DIR_NAME
 
 def alternative_install_dir(environ=None) -> Path:
     """Offered (with consent) when the default location is unsafe."""
