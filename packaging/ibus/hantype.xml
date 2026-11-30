@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Linux-Hantype IBus component.
+
+  This is a template: scripts/install.py replaces the <exec> placeholder with
+  the absolute command of the installed engine and installs the result as
+  /usr/share/ibus/component/linux-hantype.xml (the directory IBus scans).
+
+  <name> must match IBUS_COMPONENT_NAME and the engine <name> must match
+  IBUS_ENGINE_NAME in src/ibus_engine/engine.py.
+-->
+<component>
+	<name>org.freedesktop.IBus.Hantype</name>
+	<description>Linux-Hantype Pinyin input method</description>
+	<exec>@HANTYPE_EXEC@</exec>
+	<version>0.2.0</version>
+	<author>Linux-Hantype contributors</author>
+	<license>MIT</license>
+	<engines>
+		<engine>
+			<name>hantype</name>
+			<language>zh_CN</language>
+			<license>MIT</license>
+			<author>Linux-Hantype contributors</author>
+			<layout>us</layout>
+			<longname>Linux-Hantype</longname>
+			<description>Pinyin conversion with native IBus candidate table</description>
+			<rank>0</rank>
+			<symbol>汉</symbol>
+		</engine>
+	</engines>
+</component>

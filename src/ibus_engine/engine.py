@@ -1,14 +1,25 @@
 #!/usr/bin/env python3
-"""Development-only IBus adapter for Linux-Hantype.
+"""IBus adapter for Linux-Hantype.
 
-Run from any directory with:
-    /usr/bin/python /path/to/Linux-Hantype/src/ibus_engine/engine.py
+Two start-up modes:
 
-Requires a running IBus daemon and the project's existing dictionaries.
+* Manual / debugging (unchanged development workflow), from any directory:
+      /usr/bin/python /path/to/Linux-Hantype/src/ibus_engine/engine.py
+      ibus engine hantype-test
+  The process registers a temporary "hantype-test" engine itself and stops
+  when you press Ctrl+C or when IBus disconnects.
+
+* IBus-managed (installed): ibus-daemon starts this file with ``--ibus`` as
+  declared in packaging/ibus/hantype.xml, which provides the "hantype"
+  engine. The process only claims the component's bus name; it never
+  registers components and never asks the IBus daemon to exit.
+
+Dictionaries are read from <project root>/data/json/ (see sources.py).
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -26,7 +37,12 @@ from data_manager import Data
 from pn_engine import PinyinEngine
 import sources
 
+# Manual/debugging mode: registered at runtime by this process.
 ENGINE_NAME = "hantype-test"
+DEV_COMPONENT_NAME = "org.freedesktop.IBus.HantypeTest"
+# IBus-managed mode: must match packaging/ibus/hantype.xml.
+IBUS_ENGINE_NAME = "hantype"
+IBUS_COMPONENT_NAME = "org.freedesktop.IBus.Hantype"
 MAX_INPUT_LENGTH = 64
 
 
@@ -162,48 +178,107 @@ class HantypeEngine(IBus.Engine):
         self._choose(index)
 
 
-def main():
-    IBus.init()
+def dictionary_paths() -> dict[str, str]:
+    """sources.pathes is relative to the project root; make it absolute.
+
+    This works both in the repository and in the installed copy, which keeps
+    the same src/ + data/json/ layout, without changing the working directory.
+    """
+    return {key: str(PROJECT_ROOT / rel) for key, rel in sources.pathes.items()}
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Linux-Hantype IBus engine")
+    parser.add_argument(
+        "--ibus", action="store_true",
+        help="started by ibus-daemon from the installed component XML "
+             "(do not use manually)",
+    )
+    parser.add_argument(
+        "--check", action="store_true",
+        help="load the bindings and dictionaries, convert a test word and exit "
+             "(no IBus daemon needed; used by the installer)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+
+    paths = dictionary_paths()
+    missing = [p for p in paths.values() if not Path(p).is_file()]
+    if missing:
+        # Fail clearly instead of running an engine with empty dictionaries.
+        print("Linux-Hantype: missing dictionary file(s): " + ", ".join(missing),
+              file=sys.stderr, flush=True)
+        return 1
 
     # Dictionaries are loaded once, not on every key press.
-    # sources.pathes is relative to the repository root in the current project.
-    import os
-    os.chdir(PROJECT_ROOT)
     data = Data()
-    data.fill_dictionnaries(sources.pathes)
+    data.fill_dictionnaries(paths)
     HantypeEngine.pinyin_engine = PinyinEngine(data)
+
+    if args.check:
+        # Reaching this point means the gi/IBus imports at the top worked.
+        HantypeEngine.pinyin_engine.check("nihao")
+        if not data.characters_dc or not HantypeEngine.pinyin_engine.suggestions:
+            print("Linux-Hantype: dictionaries loaded but produced no candidates",
+                  file=sys.stderr, flush=True)
+            return 1
+        print("Linux-Hantype engine check: OK", flush=True)
+        return 0
+
+    IBus.init()
 
     bus = IBus.Bus()
     if not bus.is_connected():
-        raise RuntimeError("Cannot connect to IBus")
+        print("Linux-Hantype: cannot connect to IBus", file=sys.stderr, flush=True)
+        return 1
 
     factory = IBus.Factory.new(bus.get_connection())
-    factory.add_engine(ENGINE_NAME, HantypeEngine.__gtype__)
 
-    component = IBus.Component.new(
-        "org.freedesktop.IBus.HantypeTest",
-        "Linux-Hantype development component",
-        "0.2.0", "MIT", "Linux-Hantype contributors", "", "", "",
-    )
-    component.add_engine(
-        IBus.EngineDesc.new(
-            ENGINE_NAME, "Linux-Hantype (Dev)",
-            "Pinyin conversion with native IBus candidate table",
-            "zh_CN", "MIT", "Linux-Hantype contributors", "", "us",
+    if args.ibus:
+        # Launched by ibus-daemon: the component is already known from the
+        # XML file, so only claim its bus name. No runtime registration.
+        factory.add_engine(IBUS_ENGINE_NAME, HantypeEngine.__gtype__)
+        if not bus.request_name(IBUS_COMPONENT_NAME, 0):
+            print("Linux-Hantype: cannot own " + IBUS_COMPONENT_NAME,
+                  file=sys.stderr, flush=True)
+            return 1
+    else:
+        # Manual debugging mode: same behaviour as before. Uses a different
+        # engine and component name, so it never conflicts with the
+        # installed "hantype" engine.
+        factory.add_engine(ENGINE_NAME, HantypeEngine.__gtype__)
+        component = IBus.Component.new(
+            DEV_COMPONENT_NAME,
+            "Linux-Hantype development component",
+            "0.2.0", "MIT", "Linux-Hantype contributors", "", "", "",
         )
-    )
-    if not bus.register_component(component):
-        raise RuntimeError("Failed to register Hantype with IBus")
+        component.add_engine(
+            IBus.EngineDesc.new(
+                ENGINE_NAME, "Linux-Hantype (Dev)",
+                "Pinyin conversion with native IBus candidate table",
+                "zh_CN", "MIT", "Linux-Hantype contributors", "", "us",
+            )
+        )
+        if not bus.register_component(component):
+            print("Linux-Hantype: failed to register with IBus",
+                  file=sys.stderr, flush=True)
+            return 1
+        print("Hantype IBus engine registered: " + ENGINE_NAME, flush=True)
+        print("Type Pinyin; Space = #1; 1-3 = candidate; Enter = raw; Esc = cancel",
+              flush=True)
 
-    print("Hantype IBus engine registered: " + ENGINE_NAME, flush=True)
-    print("Type Pinyin; Space = #1; 1-3 = candidate; Enter = raw; Esc = cancel", flush=True)
+    # Only this process stops when IBus disconnects; the daemon is untouched.
     loop = GLib.MainLoop()
     bus.connect("disconnected", lambda *_: loop.quit())
     try:
         loop.run()
     except KeyboardInterrupt:
         pass
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
