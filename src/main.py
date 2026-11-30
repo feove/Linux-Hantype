@@ -1,29 +1,31 @@
 #!/usr/bin/python
 
 from data_manager import Data
-from pinyin_engine import PinyinEngine
-import sys
-
-source_path="data/luna_pinyin.txt"
-dictionnary_path="data/pinyins.json"
+from pn_engine import PinyinEngine
+import sources as sc
 
 
 def main():
 
     data = Data()
-    data.fill_dictionnary(source_path,dictionnary_path)
+    data.fill_dictionnaries(sc.pathes)
 
-    pinyin_engine = PinyinEngine(data.dc)
+    pe = PinyinEngine(data)
 
-    while True:
+    #while True:
 
-        print("\n -=- \n")
-
-        pinyins_input = input(" > Write a word :")
+    print("\n -=- \n")
 
 
+    pinyins_input = str(input(" > Write a word : "))
 
-        print("\n -=- \n")
+    pe.check(pinyins_input)
+
+    pe.print_segmentation()
+
+    pe.print_suggestions()
+
+    print("\n -=- \n")
 
 if __name__ == "__main__":
 

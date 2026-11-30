@@ -1,141 +1,73 @@
-from array import array
+
 import json
-from operator import le
-import pprint
-import hanzidentifier
+
+# orjson only speeds up loading the large bigram file. It is not packaged on
+# every supported distribution (e.g. Debian 12, Ubuntu 24.04), so fall back to
+# the standard library, which returns the same data.
+try:
+    import orjson
+except ImportError:  # pragma: no cover - depends on the system
+    orjson = None
 
 
 class String:
 
     @staticmethod
-    def is_string(s):
-         return not isinstance(s,str)
+    def type_checker(string):
+
+        if not isinstance(string,str):
+            raise TypeError(f"{string} must be a string")
 
     @staticmethod
-    def contains_number(s):
+    def apply_format(s):
 
-        if String.is_string(s):
-             raise TypeError("source_file must be a string")
-
-        return any(ch.isdigit() for ch in s)
-
+        return s.lower().replace(" ", "")
 
 class Data:
 
     def __init__(self):
-        self.dc = {}
+        self.characters_dc = {}
+        self.bigrams_dc = {}
+        self.words_dc = {}
 
-    @staticmethod
-    def is_valid_line(line) -> bool:
-
-        if len(line) == 0:
-            return False
-
-        first_char=line[0]
-
-        has_chinese = hanzidentifier.has_chinese(first_char)
-
-        return has_chinese
-
-    @staticmethod
-    def splitor(s) -> list[str]:
-
-        items = s.rstrip("\r\n").split("\t")
-
-        if len(items) < 2:
-            return []
-
-        return [
-            items[0],
-            items[1].replace(" ", "")
-        ]
-
-    def add_item(self,key,value):
-        if key in self.dc:
-
-            self.dc[key].append(value)
-        else:
-            self.dc.setdefault(key,[value])
-
-    def write_in_json(self,json_file):
-
-        with open(json_file, "w", encoding="utf-8") as f:
-            json.dump(self.dc, f, indent=2, ensure_ascii=False)
-
-    def fill_dictionnary(self, source_file, json_file):
-
-
-        pp = pprint.PrettyPrinter(indent=4, width=50)
-
-        if String.is_string(source_file):
-            raise TypeError("source_file must be a string")
-
-        if  String.is_string(json_file):
-            raise TypeError("json_file must be a string")
+    def fill_characters_dc(self,characters_src):
 
         try:
+            with open(characters_src) as src:
+                self.characters_dc = json.load(src)
 
-            with open(source_file, "r", encoding="utf-8") as src:
-
-                for line in src:
-
-                    if Data.is_valid_line(line) == False:
-                        continue
-
-
-                    items = Data.splitor(line)
-                    value = items[0]  # Chinese Character
-
-                    key = items[1] #One or more Pinyins
-
-                    self.add_item(key,value)
-
-                self.write_in_json(json_file)
-
-            #pp.pprint(self.dc)
-            #print(len(self.dc.keys()))
         except FileNotFoundError:
-            print(f"Dictionary source file {source_file} not found")
+            print(f"Dictionary source file {characters_src} not found")
 
 
+    def fill_bigrams_dc(self, bigrams_src):
+        try:
+            with open(bigrams_src, "rb") as src:
+                raw = src.read()
+                self.bigrams_dc = orjson.loads(raw) if orjson else json.loads(raw)
 
-    def build_json(self, file_path):
+        except FileNotFoundError:
+            print(f"Dictionary source file {bigrams_src} not found")
 
-        if not isinstance(file_path, str):
-            raise TypeError("file_path must be a string")
+    def fill_words_dc(self,words_src):
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                print(data)
+            with open(words_src) as src:
+                self.words_dc = json.load(src)
 
         except FileNotFoundError:
-            print(f"Dictionary file {file_path} not found")
+            print(f"Dictionary source file {words_src} not found")
 
+    def fill_dictionnaries(self, sources):
 
+        characters_src = sources["characters"]
+        bigrams_src = sources["bigrams"]
+        words_src = sources["words"]
 
+        String.type_checker(characters_src)
+        String.type_checker(bigrams_src)
+        String.type_checker(words_src)
 
-
-'''
-First idea to recognize chinese character
-
-def is_chinese_character(line: str) -> bool:
-     if not line:
-         return False
-
-     char = line[0]
-
-     return (
-         char == "\u3007"                         # 〇
-         or "\u3100" <= char <= "\u312F"         # Zhuyin (Bopomofo)
-         or "\u31A0" <= char <= "\u31BF"         # Extended Zhuyin
-         or "\u3400" <= char <= "\u4DBF"         # CJK Extension A
-         or "\u4E00" <= char <= "\u9FFF"         # Basic CJK
-         or "\U00020000" <= char <= "\U0002A6DF"
-         or "\U0002A700" <= char <= "\U0002B73F"
-         or "\U0002B740" <= char <= "\U0002B81F"
-         or "\U0002B820" <= char <= "\U0002CEAF"
-         or "\U0002CEB0" <= char <= "\U0002EBEF"
-         or "\U00030000" <= char <= "\U0003134F"
-         or "\U00031350" <= char <= "\U000323AF"
-'''
+        self.fill_characters_dc(characters_src)
+        self.fill_bigrams_dc(bigrams_src)
+        self.fill_words_dc(words_src)
