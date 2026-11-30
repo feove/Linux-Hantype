@@ -26,9 +26,11 @@ import sys
 import threading
 import time
 
+# The bar and spinner are plain ASCII everywhere ([#####-----], | / - \).
+# Only the status marks use Unicode when the terminal supports it.
 GLYPHS = {
-    True: {"full": "█", "empty": "░", "ok": "✓", "fail": "✗", "warn": "!", "skip": "–",
-           "spin": "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "dot": "·"},
+    True: {"full": "#", "empty": "-", "ok": "✓", "fail": "✗", "warn": "!", "skip": "–",
+           "spin": "|/-\\", "dot": "·"},
     False: {"full": "#", "empty": "-", "ok": "+", "fail": "x", "warn": "!", "skip": "-",
             "spin": "|/-\\", "dot": "-"},
 }
