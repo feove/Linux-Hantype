@@ -1,47 +1,43 @@
 # Linux-Hantype
 
-Linux-Hantype is a lightweight Chinese Pinyin input method (IME) for Linux, written in
-Python. It lets you type Chinese by entering Pinyin, for example `nihao`, and choosing the
-characters, 你好, from a small candidate window.
+Linux-Hantype is a lightweight Chinese Pinyin Input Method Editor (IME) for Linux, written in Python.
 
-Linux-Hantype runs on top of IBus, the input method framework used by most Linux desktops.
-The Pinyin conversion is done locally with dictionaries stored on your computer, so typing
-works offline.
+It lets you type Chinese by entering Pinyin and selecting the corresponding Chinese characters from a candidate window.
+
+Linux-Hantype integrates with IBus and uses local dictionaries for Pinyin conversion, allowing you to type Chinese entirely offline.
 
 ## Demo
 
-<!-- Remove this comment line and the one below when .github/assets/demo.gif exists:
-![Linux-Hantype demonstration](.github/assets/demo.gif)
--->
+![Linux-Hantype demonstration](.github/demo.gif)
 
 | You type | First candidate |
-| --- | --- |
+|---|---|
 | `nihao` | 你好 |
 | `laoshinihao` | 老师你好 |
+| `zhongguo` | 中国 |
 
 ## Prerequisites
 
-- Linux with a graphical desktop that supports IBus.
+- Linux with a graphical desktop supporting IBus.
 - Python 3.
 - IBus.
-- The Python GObject bindings and the IBus introspection data:
+- Python GObject bindings and IBus introspection data.
 
-  | Distribution | Packages |
-  | --- | --- |
-  | Arch Linux | `ibus python-gobject` |
-  | Debian, Ubuntu, Linux Mint | `ibus python3-gi gir1.2-ibus-1.0` |
-  | Fedora | `ibus python3-gobject ibus-libs` |
+Required packages depend on your distribution:
 
-- An internet connection when the dependencies are installed and for updates. Normal typing
-  does not need one.
+| Distribution | Packages |
+|---|---|
+| Arch Linux | `ibus python-gobject` |
+| Debian / Ubuntu / Linux Mint | `ibus python3-gi gir1.2-ibus-1.0` |
+| Fedora | `ibus python3-gobject ibus-libs` |
 
-You do not need to install these by hand. The installer detects what is missing, shows the
-exact package command and runs it only if you agree.
+You do not need to install these dependencies manually. The installer detects missing packages and asks for permission before installing them.
 
-Tested on Arch Linux / ML4W OS with Hyprland (Wayland). Other distributions and desktops are
-not yet verified; see [Supported Platforms](#supported-platforms).
+An internet connection may be required for installing dependencies and downloading updates. Normal Chinese typing works offline.
 
 ## Installation
+
+Clone the repository and execute the installer:
 
 ```bash
 git clone https://github.com/feove/Linux-Hantype.git
@@ -49,100 +45,128 @@ cd Linux-Hantype
 ./install.sh
 ```
 
-The installer checks your system, shows each step with a progress bar, and asks before any
-change that needs administrator rights.
+The installer checks your environment, installs missing dependencies with your permission, and registers Linux-Hantype with IBus.
 
-The application is installed separately from the folder you cloned:
+By default, application files are installed in:
 
 ```text
-~/.local/share/linux-hantype      the application (or $XDG_DATA_HOME/linux-hantype)
-~/.local/bin/ime                  the ime command
+~/.local/share/linux-hantype
 ```
 
-To use another folder, run `./install.sh --dest DIR`.
+The `ime` command is installed in:
 
-<!-- Remove this comment line and the one below when .github/assets/installation.gif exists:
-![Linux-Hantype installation](.github/assets/installation.gif)
--->
+```text
+~/.local/bin/ime
+```
+
+To specify a different installation directory:
+
+```bash
+./install.sh --dest /path/to/directory
+```
 
 ## Usage
+
+Start Linux-Hantype with:
 
 ```bash
 ime on
 ```
 
+Available commands:
+
 | Command | Description |
-| --- | --- |
+|---|---|
 | `ime on` | Enable Chinese Pinyin input |
 | `ime off` | Disable Chinese Pinyin input |
-| `ime status` | Show the current status |
-| `ime update` | Update from the GitHub `main` branch |
-| `ime upgrade` | Alias for `ime update` |
+| `ime status` | Display the current status |
 
-While Linux-Hantype is on, type Pinyin in any text field. A window with up to three
-candidates appears:
+Once activated, type Pinyin in a text field to display Chinese character suggestions.
 
-- Space selects the first candidate.
-- 1, 2 or 3 selects that candidate.
-- Enter inserts the Latin letters you typed.
-- Backspace edits the Pinyin, and Esc cancels it.
+Keyboard controls:
+
+| Key | Action |
+|---|---|
+| `Space` | Select the first candidate |
+| `1`, `2`, `3` | Select a numbered candidate |
+| `Enter` | Insert the original Pinyin text |
+| `Backspace` | Remove the last character |
+| `Escape` | Cancel the current composition |
 
 ## Updating
+
+An updater is planned for Linux-Hantype.
+
+The intended commands are:
 
 ```bash
 ime update
 ```
 
-This checks the latest version on the `main` branch of the official repository. If there is a
-newer version, it asks for confirmation, then downloads, checks and installs it. If anything
-goes wrong, the previous version is kept. Updating needs an internet connection.
+or:
 
-To only check whether an update is available, run `ime update --check`.
+```bash
+ime upgrade
+```
+
+These commands will check the latest available version on the repository's `main` branch and update the installed application.
+
+Until this feature is implemented, update using the latest repository files and the installer.
 
 ## Uninstallation
 
-Run the uninstaller from your cloned source folder:
+From the cloned repository, run:
 
 ```bash
-cd Linux-Hantype
 ./uninstall.sh
 ```
 
-It removes Linux-Hantype's installed application files, the `ime` command and the IBus
-registration. It asks before removing the registration file, because that needs
-administrator rights.
+The uninstaller removes:
 
-It does not remove shared system software such as IBus or Python. It does not delete your
-cloned Git repository.
+- Linux-Hantype application files.
+- The installed `ime` command.
+- The Linux-Hantype IBus registration.
+
+It does not uninstall shared system dependencies such as Python or IBus.
+
+Your cloned Git repository is preserved.
 
 ## Supported Platforms
 
-Verified:
+**Tested:**
 
 - Arch Linux / ML4W OS
-- Hyprland on Wayland (IBus 1.5.34)
+- Hyprland on Wayland
+- IBus 1.5.34
 
-Intended, but not yet verified:
+**Planned support:**
 
-- Debian, Ubuntu, Linux Mint and Fedora: the installer recognises these and their package
-  names.
-- GNOME and KDE Plasma.
+- Debian / Ubuntu / Linux Mint
+- Fedora
+- GNOME
+- KDE Plasma
 
-Linux-Hantype requires IBus and does not work with Fcitx5.
+Compatibility with other distributions and desktop environments has not yet been verified.
+
+Linux-Hantype requires IBus and does not currently support Fcitx5.
 
 ## Development
 
-Run the tests from the repository root:
+Run the packaging and CLI tests:
 
 ```bash
-python3 -m unittest discover -s tests -v     # installer, ime, updater and engine tests
-python3 src/tests/segmentation.py            # Pinyin segmentation
-python3 src/tests/suggestions.py             # candidate ranking
+python3 -m unittest discover -s tests -v
 ```
 
-The `tests/` suite uses temporary folders and mocks; it does not change your system or use
-the network. Installation details and troubleshooting are in [INSTALL.md](INSTALL.md).
+Run the Pinyin engine tests:
+
+```bash
+python3 src/tests/segmentation.py
+python3 src/tests/suggestions.py
+```
+
+For additional installation instructions and troubleshooting, see [INSTALL.md](INSTALL.md).
 
 ## License
 
-This repository does not include a license file yet.
+A license has not yet been added to this repository.
