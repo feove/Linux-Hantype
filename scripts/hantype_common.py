@@ -138,6 +138,8 @@ def documents_dir(environ=None) -> Path:
 
 def default_install_dir(environ=None) -> Path:
     """Default XDG user application data directory."""
+    environ = os.environ if environ is None else environ
+
     return _xdg_dir(
         environ, "XDG_DATA_HOME", ".local/share"
     ) / APP_DIR_NAME
