@@ -1,6 +1,5 @@
 # Linux-Hantype
 
-
 ![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![IBus](https://img.shields.io/badge/IBus-Input_Method-555555?style=for-the-badge)
 ![Linux](https://img.shields.io/badge/Linux-Arch_Tested-1793D1?style=for-the-badge&logo=archlinux&logoColor=white)
